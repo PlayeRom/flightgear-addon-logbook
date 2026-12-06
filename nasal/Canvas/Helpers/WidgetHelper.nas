@@ -45,7 +45,11 @@ var WidgetHelper = {
     # @return ghost  Label widget.
     #
     getLabel: func(text = nil, wordWrap = false, align = nil) {
-        var label = canvas.gui.widgets.Label.new(me._context, canvas.style, { wordWrap: wordWrap });
+        var cfg = g_FGVersion.greaterThanOrEqual('2024.2.0')
+            ? { 'wrap-mode': wordWrap ? 'word' : 'none' }
+            : { wordWrap: wordWrap };
+
+        var label = canvas.gui.widgets.Label.new(parent: me._context, cfg: cfg);
 
         if (text != nil) {
             label.setText(text);
