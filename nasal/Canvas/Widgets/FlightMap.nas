@@ -35,7 +35,7 @@ gui.widgets.FlightMap = {
     DEFAULT_ZOOM_INDEX: 6, # 20 NM
 
     PROVIDER_OSM: 'OSM',
-    PROVIDER_OTM: 'LOGBOOK_OTM',
+    PROVIDER_OTM: 'OtmLogbook',
 
     #
     # Constructor

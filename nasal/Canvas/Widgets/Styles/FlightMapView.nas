@@ -347,7 +347,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             # Logbook custom layers
             {
-                type_arg: "LOGBOOK_FLT",
+                type_arg: "FltLogbook",
                 visible : true,
                 style   : {
                     line_width: 3,
@@ -358,7 +358,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 },
             },
             {
-                type_arg: "LOGBOOK_APS",
+                type_arg: "ApsLogbook",
                 visible : true,
                 style   : {
                     svg_path: 'Textures/plane-top.svg',
@@ -410,7 +410,7 @@ DefaultStyle.widgets["flight-map-view"] = {
     },
 
     #
-    # Update active raster provider layer (OSM / LOGBOOK_OTM)
+    # Update active raster provider layer (OSM / OtmLogbook)
     #
     # @param  ghost  model  FlightMap model
     # @return void
