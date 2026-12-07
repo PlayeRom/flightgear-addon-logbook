@@ -58,17 +58,17 @@ your-addon/
 It's recommended using Git and its subtree for this purpose, which will allow you to automatically update the Framework. Assuming your add-on also uses Git, to do this, run:
 
 ```bash
-git subtree add --prefix=framework git@github.com:PlayeRom/flightgear-addon-framework.git v1.0.0 --squash
+git subtree add --prefix=framework git@github.com:PlayeRom/flightgear-addon-framework.git v1.2.1 --squash
 ```
 
-Change `v1.0.0` to the version you want to download.
+Change `v1.2.1` to the version you want to download.
 
 This will automatically create a `/framework` subdirectory in your directory with all the files.
 
-Then, to update the Framework, for example, for the version `v.1.0.1`, simply run:
+Then, to update the Framework, for example, for the version `v2.0.0`, simply run:
 
 ```bash
-git subtree pull --prefix=framework git@github.com:PlayeRom/flightgear-addon-framework.git v1.0.1 --squash -m "Update framework"
+git subtree pull --prefix=framework git@github.com:PlayeRom/flightgear-addon-framework.git v2.0.0 --squash -m "Update Framework to v2.0.0"
 ```
 
 The directory does not have to be called `framework`, you can use any other name, but it cannot be `nasal` and you can't create more nested directories.
@@ -97,7 +97,7 @@ This function will be called by the framework upon initialization. Here, you can
 
 #### `hookOnInitCanvas`
 
-This function will be called by the framework when it's time to initialize the Canvas objects ─ this will happen 3 seconds after `hookOnInit()`. Here you can instantiate your windows in Canvas.
+This function will be called by the framework when it's time to initialize the Canvas objects ─ this will happen 3 seconds after `hookOnInit()`. Here you can instantiate your windows in Canvas. Why this is needed for Canvas is explained in [Deferring Canvas loading](#deferring-canvas-loading).
 
 #### `hookExcludedMenuNamesForEnabled`
 
@@ -289,7 +289,8 @@ If you add new `.nas` files to the project, you don't need to modify anything �
 2. Any additional subdirectories for Nasal must be located inside `/nasal` directory.
 3. All Nasal files must use the `.nas` extension, otherwise they won't be recognized.
 4. Canvas widget files must be placed in the `Widgets` directory inside somewhere `/nasal` directory; all files there are automatically loaded into the `canvas` namespace.
-5. Placing new Nasal files in the `/framework` directory is possible, but is strongly discouraged, as it will make updating the Framework more difficult and will break the separation of the Framework from your add-on files.
+5. Custom MapStructure layer files (`*.lcontroller.nas`, `*.symbol.nas`, `*.scontroller.nas`, `*.controller.nas`, `*.overlay.nas`) must be placed in the `nasal/Canvas/MapStructure` directory, and the autoloader will automatically load them into FlightGear's MapStructure.
+6. Placing new Nasal files in the `/framework` directory is possible, but is strongly discouraged, as it will make updating the Framework more difficult and will break the separation of the Framework from your add-on files.
 
 The file structure of your add-on should be as follows:
 
@@ -301,6 +302,8 @@ your-addon/
 |   └── etc...
 |── nasal/    (your all additional Nasal files)
 |   |── Canvas/    (put all Canvas related files here)
+|   |   |── MapStructure (your map layout files loaded into canvas MapStructure)
+|   |   |   └── MY_APS.lcontroller.nas
 |   |   |── Widgets/    (all Canvas widget files - `canvas` namespace)
 |   |   |   |── Styles/
 |   |   |   |   └── SomeWidgetView.nas
@@ -349,13 +352,13 @@ Requirements:
 
 ### Method 2. GitTagVersionChecker
 
-You can use this version checking method if you host your add-on on GitHab or GitLab and you are using git tags to create releases, where name of tag it's a version number, e.g. `1.2.5` or `v.1.2.5`.
+You can use this version checking method if you host your add-on on GitHab or GitLab and you are using git tags to create releases, where name of tag it's a version number, e.g. `1.2.5` or `v1.2.5`.
 
 The advantage of this approach is that you can upload an `/addon-metadata.xml` file with the upgraded version of the add-on to the main branch, but users won't be notified of the new version until you decide to do so by releasing it. Therefore, it's a method independent of what's in the code.
 
 1. In the `/addon-metadata.xml` file, in the `<code-repository>` field, place the full URL to your repository, e.g., `https://github.com/PlayeRom/flightgear-addon-framework`.
 2. In the `/addon-main.nas` file, in the `main` function, before calling `Application.create()`, add `Config.useVersionCheck.byGitTag = true;`.
-3. Git tags must be in version notation as accepted by the `<version>` field in the `/addon-metadata.xml` file (see below). Optionally, you can prefix the version in the tag with `v.` or `v`, e.g. `v.1.2.5`. or `v1.2.5`.
+3. Git tags must be in version notation as accepted by the `<version>` field in the `/addon-metadata.xml` file (see below). Optionally, you can prefix the version in the tag with `v` or `v.`, e.g. `v1.2.5`. or `v.1.2.5`.
 
 ### Version notation for add-on
 
@@ -393,7 +396,7 @@ Examples from the smallest version to the largest:
 
 ### Version notation for git tags
 
-The git tag assigned to releases should be the same as the add-on version. However, git tag versions may be additionally marked with the prefix `v.` or `v`. For example if your version of add-on is `1.2.5`, you can name the git tag as `v.1.2.5` or `v1.2.5`.
+The git tag assigned to releases should be the same as the add-on version. However, git tag versions may be additionally marked with the prefix `v` or `v.`. For example if your version of add-on is `1.2.5`, you can name the git tag as `v1.2.5` or `v.1.2.5`.
 
 ### Class diagram
 
@@ -455,7 +458,7 @@ The framework includes a `nasal/Config.nas` file that configures some of the fra
 
 1. `Config.useVersionCheck.byMetaData = true;` ─ enables the mechanism for checking for a new version of your add-on by checking the version in the `/addon-metadata.xml` file. Only GitHub, GitLab and FGAddons are supported.
 
-2. `Config.useVersionCheck.byGitTag = true;` ─ enables the mechanism for checking for a new version of your add-on by checking the latest tag in the Git repository, where tag is the version number, e.g. "1.2.5" or "v.1.2.5". Only GitHub and GitLab are supported.
+2. `Config.useVersionCheck.byGitTag = true;` ─ enables the mechanism for checking for a new version of your add-on by checking the latest tag in the Git repository, where tag is the version number, e.g. "1.2.5" or "v1.2.5". Only GitHub and GitLab are supported.
 
 3. `Config.dev.useEnvFile = false;` ─ by default, the framework will check for the existence of a `/.env` file in your add-on. If you want to completely disable `.env` file checking and thus exclude the related Nasal files from loading, you can use this option with the value `false`.
 
@@ -483,13 +486,13 @@ Boolean variable. Defaults to false. Set to true when you set the `DEV_MODE=true
 
 ### `g_VersionChecker`
 
-Object of one of method to check the new version of yor add-on: `/framework/nasal/VersionCheck/GitTagVersionChecker.nas` or `/framework/nasal/VersionCheck/MetaDataVersionChecker.nas`. See [Version Checker](#version-checker).
+Object of one of method to check the new version of your add-on: `/framework/nasal/VersionCheck/GitTagVersionChecker.nas` or `/framework/nasal/VersionCheck/MetaDataVersionChecker.nas`. See [Version Checker](#version-checker).
 
-### `MY_LOG_LEVEL`
+### `ADDON_LOG_LEVEL`
 
-The constant using in `Log.print()` method (which is a wrapper for `logprint`, where first parameter is log level, where the `MY_LOG_LEVEL` can be use here). This constant is ease configurable by `.env` file, so you don't have to modify it in the code.
+The constant using in `Log.print()` method (which is a wrapper for `logprint`, where first parameter is log level, where the `ADDON_LOG_LEVEL` can be use here). This constant is ease configurable by `.env` file, so you don't have to modify it in the code.
 
-By default, it's set to LOG_INFO, so to see the logs from `Log.print()`, you'd have to run the simulator with the `--log-level=info` option. But you don't have to. You can also set `MY_LOG_LEVEL=LOG_ALERT` in the `.env` file, which will cause `Log.print()` to always be logged, without the need to use FlightGear's `--log-level` option.
+By default, it's set to LOG_INFO, so to see the logs from `Log.print()`, you'd have to run the simulator with the `--log-level=info` option. But you don't have to. You can also set `ADDON_LOG_LEVEL=LOG_ALERT` in the `.env` file, which will cause `Log.print()` to always be logged, without the need to use FlightGear's `--log-level` option.
 
 ## Class Diagram of Framework
 
