@@ -82,7 +82,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             } elsif (me._map != nil) {
                 me._map.setTranslation(w / 2.0, h / 2.0);
                 me._updateMapRange(model, w, h);
-                me._controller.update_pos(updateLayers: false);
+                me._controller.updatePos(updateLayers: false);
                 me._map.update();
 
                 var track = model.getCurrentTrackItem();
@@ -165,20 +165,44 @@ DefaultStyle.widgets["flight-map-view"] = {
     #
     _initMap: func(model) {
         me._map = me._content.createChild("map", "logbook-flight-map");
-        me._map._node.setValue("projection", "mercator");
-        me._map.setController("Static position");
+        # me._map._node.setValue("projection", "webmercator");
+        # me._map._node.setValue("projection", "azimuthalequidistant");
+        me._map.setController("Logbook", model);
         me._controller = me._map.getController();
 
         var (w, h) = model._size;
         me._map.setTranslation(w * 0.5, h * 0.5);
         me._updateMapRange(model, w, h);
 
+        var layers = me._getLayers(model);
+
+        forindex (var index; layers) {
+            var layer = layers[index];
+
+            me._map.addLayer(
+                factory : me._getLayerFactory(layer.type_arg),
+                type_arg: layer.type_arg,
+                priority: index,
+                visible : layer.visible,
+                style   : layer['style'],
+                options : layer['options'],
+            );
+        }
+    },
+
+    #
+    # Get vector of map structure layers with order to render.
+    #
+    # @param  ghost  model  FlightMap model.
+    # @return vector  Vector of hashes with layers.
+    #
+    _getLayers: func(model) {
         var isZoomInRange  = (model.getZoomRangeNm() <= me.RWY_MAX_ZOOM_NM);
         var showAptLayout  = (me._isAptEnabled  and isZoomInRange);
         var showSeaLayout  = (me._isSeaEnabled  and isZoomInRange);
         var showHeliLayout = (me._isHeliEnabled and isZoomInRange);
 
-        var layers = [
+        return [
             # Raster overlay layers (mutually exclusive by active provider)
             {
                 type_arg: gui.widgets.FlightMap.PROVIDER_OSM,
@@ -344,19 +368,6 @@ DefaultStyle.widgets["flight-map-view"] = {
                 },
             },
         ];
-
-        forindex (var index; layers) {
-            var layer = layers[index];
-
-            me._map.addLayer(
-                factory : me._getLayerFactory(layer.type_arg),
-                type_arg: layer.type_arg,
-                priority: index,
-                visible : layer.visible,
-                style   : layer['style'],
-                options : layer['options'],
-            );
-        }
     },
 
     #
@@ -395,12 +406,7 @@ DefaultStyle.widgets["flight-map-view"] = {
 
         me._zoomLabel.setText(me._formatRangeLabel(model));
         me._windBarbs.draw(model, track.wind_heading, track.wind_speed);
-
-        if (model._centerOnAircraft) {
-            me._controller.setPosition(track.lat, track.lon);
-        } else {
-            me._map.update();
-        }
+        me._controller.updateTrack(track, forceUpdate);
     },
 
     #
@@ -441,7 +447,7 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._updateAirportLayers();
         me._zoomLabel.setText(me._formatRangeLabel(model));
 
-        me._controller.update_pos(updateLayers: false);
+        me._controller.updatePos(updateLayers: false);
         me._map.update();
     },
 
