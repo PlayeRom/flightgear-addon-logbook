@@ -88,6 +88,18 @@ var AutoLoader = {
                 continue;
             }
 
+            if (string.imatch(fullRelPath, '/nasal/Canvas/MapStructure')) {
+                if (contains(canvas.MapStructure, 'loadDir')) {
+                    # Load addon's map layers for MapStructure
+                    canvas.MapStructure.loadDir(me._fullPath.realpath);
+                    Log.success('AutoLoader MapStructure loaded - level: ', level, '. namespace: canvas -> ', fullRelPath);
+                } else {
+                    Log.error('AutoLoader Loading MapStructure failed -> ', fullRelPath, '. Missing MapStructure.loadDir function.');
+                }
+
+                continue;
+            }
+
             me.load(me._fullPath.realpath, me._getNamespace(namespace), level + 1, fullRelPath);
         }
     },
