@@ -10,9 +10,12 @@
 #
 
 #
-# FlightMap widget View
+# FlightMap widget View (MapStructure-based).
 #
 DefaultStyle.widgets["flight-map-view"] = {
+    MOUSE_BUTTON_LEFT: 0,
+    RWY_MAX_ZOOM_NM  : 10, # Show runway, taxiway, and tower layouts at <= 10 NM
+
     #
     # Constructor
     #
@@ -29,50 +32,67 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._textColor = me._style.getColor("fg_color");
         me._bgColor   = me._style.getColor("bg_color");
 
-        me._numTiles         = { x:  6, y:  4 };
-        me._centerTileOffset = { x:  0, y:  0 };
-        me._lastTile         = { x: -1, y: -1 };
+        me._map        = nil;
+        me._controller = nil;
 
-        me._tiles = [];
-
-        # A variable to remember the extreme positions of the map tiles,
-        # which we will use to not draw the flight path outside the map
-        me._tileBoundaries = {
-            min: { x: 0, y: 0 },
-            max: { x: 0, y: 0 },
-        };
-
-        me._isEventsSet = false;
-
-        me._refPosition = 0;
-        me._refZoom = gui.widgets.FlightMap.ZOOM_DEFAULT;
+        me._isEventsSet   = false;
+        me._isInitialized = false;
+        me._isDragging    = false;
+        me._isAptEnabled  = true;
+        me._isSeaEnabled  = true;
+        me._isHeliEnabled = true;
 
         me._lastSize = { w: nil, h: nil };
 
         me._zoomLabel = nil;
 
-        me._isReDrew = false;
+        me._emptyText = nil;
 
-        me._planeIcon  = PlaneIcon.new();
         me._windBarbs  = WindBarbs.new();
-        me._flightPath = FlightPathMap.new();
         me._mapButtons = MapButtons.new();
     },
 
     #
-    # Callback called when user resized the window
+    # Destructor.
     #
-    # @param  ghost  model  FlightMap model
-    # @param  int w, h  Width and height of widget
+    # @return void
+    #
+    del: func {
+        if (me._map != nil) {
+            me._map.del();
+            me._map = nil;
+            me._controller = nil;
+        }
+    },
+
+    #
+    # Callback called when user resized the window.
+    #
+    # @param  ghost  model  FlightMap model.
+    # @param  int    w, h   Width and height of widget.
     # @return ghost
     #
     setSize: func(model, w, h) {
         if (me._lastSize.w != w or me._lastSize.h != h) {
-            me.reDrawContent(model);
-        }
+            me._lastSize.w = w;
+            me._lastSize.h = h;
 
-        me._lastSize.w = w;
-        me._lastSize.h = h;
+            if (!me._isInitialized) {
+                me.reDrawContent(model);
+            } elsif (me._map != nil) {
+                me._map.setTranslation(w / 2.0, h / 2.0);
+                me._updateMapRange(model, w, h);
+                me._controller.update_pos(updateLayers: false);
+                me._map.update();
+
+                var track = model.getCurrentTrackItem();
+                if (track != nil) {
+                    me._windBarbs.draw(model, track.wind_heading, track.wind_speed);
+                }
+            } elsif (me._emptyText != nil) {
+                me._emptyText.setTranslation(int(w / 2), int(h / 2));
+            }
+        }
 
         return me;
     },
@@ -90,10 +110,20 @@ DefaultStyle.widgets["flight-map-view"] = {
     # @return void
     #
     reDrawContent: func(model) {
+        if (me._map != nil) {
+            me._map.del();
+            me._map = nil;
+            me._controller = nil;
+        }
+
         me._content.removeAllChildren();
+        me._emptyText = nil;
+        me._zoomLabel = nil;
 
         if (model._trackItems == nil or model._trackItemsSize == 0) {
-            me._createText(
+            me._isInitialized = false;
+            me._emptyText = me._createText(
+                parent   : me._content,
                 x        : int(model._size[0] / 2),
                 y        : int(model._size[1] / 2),
                 label    : "This log doesn't contain flight data.",
@@ -103,44 +133,438 @@ DefaultStyle.widgets["flight-map-view"] = {
             return;
         }
 
-        me._isReDrew = true;
+        me._isInitialized = true;
 
         me._addEvents(model);
+        me._initMap(model);
 
-        me._planeIcon.create(me._content, "Textures/plane-top.svg");
+        var hudGroup = me._content.createChild("group", "hud")
+            .set("z-index", 30);
 
-        me._flightPath.create(me._content);
-
-        me._calculateNumTiles(model);
-
-        me._centerTileOffset.x = (me._numTiles.x - 1) / 2;
-        me._centerTileOffset.y = (me._numTiles.y - 1) / 2;
-
-        # Reset values
-        me._lastTile.x = -1;
-        me._lastTile.y = -1;
-
-        me._createTiles(model);
-
-        me._windBarbs.create(me._content);
-        me._mapButtons.create(model, me._content);
+        me._windBarbs.create(hudGroup);
+        me._mapButtons.create(model, hudGroup);
 
         me._zoomLabel = me._createText(
+            parent  : hudGroup,
             x       : 20,
             y       : 25,
-            label   : "Zoom " ~ model._zoom,
+            label   : me._formatRangeLabel(model),
             fontSize: 14,
             font    : "LiberationFonts/LiberationSans-Regular.ttf",
             color   : [0.0, 0.0, 0.0],
         );
 
-        me.updateTiles(model);
+        me.updateMap(model);
     },
 
     #
-    # Add mouse events to map view
+    # Initialize MapStructure canvas.Map element and its layers.
+    #
+    # @param  ghost  model  FlightMap model.
+    # @return void
+    #
+    _initMap: func(model) {
+        me._map = me._content.createChild("map", "logbook-flight-map");
+        me._map._node.setValue("projection", "mercator");
+        me._map.setController("Static position");
+        me._controller = me._map.getController();
+
+        var (w, h) = model._size;
+        me._map.setTranslation(w * 0.5, h * 0.5);
+        me._updateMapRange(model, w, h);
+
+        var isZoomInRange  = (model.getZoomRangeNm() <= me.RWY_MAX_ZOOM_NM);
+        var showAptLayout  = (me._isAptEnabled  and isZoomInRange);
+        var showSeaLayout  = (me._isSeaEnabled  and isZoomInRange);
+        var showHeliLayout = (me._isHeliEnabled and isZoomInRange);
+
+        var layers = [
+            # Raster overlay layers (mutually exclusive by active provider)
+            {
+                type_arg: gui.widgets.FlightMap.PROVIDER_OSM,
+                visible : model._mapProvider == gui.widgets.FlightMap.PROVIDER_OSM,
+                style   : {
+                    bg_color  : [1, 1, 1, 1],
+                    color_fill: [1, 1, 1, 0.7],
+                },
+            },
+            {
+                type_arg: gui.widgets.FlightMap.PROVIDER_OTM,
+                visible : model._mapProvider == gui.widgets.FlightMap.PROVIDER_OTM,
+                style   : {
+                    bg_color  : [1, 1, 1, 1],
+                    color_fill: [1, 1, 1, 0.5],
+                },
+            },
+            # Built-in FGData symbol layers
+            {
+                type_arg: "TAXI",
+                visible : showAptLayout,
+            },
+            {
+                type_arg: "RWY",
+                visible : showAptLayout,
+                style   : {
+                    show_labels: true,
+                    text_font  : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "RWY_SEA",
+                visible : showSeaLayout,
+                style   : {
+                    show_labels: true,
+                    text_font  : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "RWY_HELI",
+                visible : showHeliLayout,
+                style   : {
+                    show_labels: true,
+                    text_font  : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "TWR",
+                visible : showAptLayout,
+                style   : {
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "TWR_SEA",
+                visible : showSeaLayout,
+                style   : {
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "TWR_HELI",
+                visible : showHeliLayout,
+                style   : {
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "ILS",
+                visible : true,
+                style   : {
+                    color_active: canvas.Symbol.COLOR.ACTIVE_LIGHT,
+                    text_font: Symbol.FONT.BOLD,
+                },
+                options : {
+                    activatable: true,
+                },
+            },
+            {
+                type_arg: "SEA",
+                visible : me._isSeaEnabled and !isZoomInRange,
+                style   : {
+                    color       : canvas.Symbol.COLOR.SEA_LIGHT,
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "HELI",
+                visible : me._isHeliEnabled and !isZoomInRange,
+                style   : {
+                    color       : canvas.Symbol.COLOR.HELI_LIGHT,
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "APT",
+                visible : me._isAptEnabled and !isZoomInRange,
+                style   : {
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "NDB",
+                visible : true,
+                style   : {
+                    scale_factor: 1.0,
+                    text_size   : 28 * 0.6 / 1.0, # APT text size * APT scale / NDB scale
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "FIX",
+                visible : false,
+                style   : {
+                    color       : canvas.Symbol.COLOR.FIX_LIGHT,
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "DME",
+                visible : true,
+                style   : {
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            {
+                type_arg: "VOR",
+                visible : true,
+                style   : {
+                    color_active: canvas.Symbol.COLOR.ACTIVE_LIGHT,
+                    scale_factor: 0.6,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+            },
+            # Logbook custom layers
+            {
+                type_arg: "LOGBOOK_FLT",
+                visible : true,
+                style   : {
+                    line_width: 3,
+                    color     : [0.3, 0.3, 1.0, 1.0],
+                },
+                options : {
+                    model: model,
+                },
+            },
+            {
+                type_arg: "LOGBOOK_APS",
+                visible : true,
+                style   : {
+                    svg_path: 'Textures/plane-top.svg',
+                },
+                options : {
+                    model: model,
+                },
+            },
+        ];
+
+        forindex (var index; layers) {
+            var layer = layers[index];
+
+            me._map.addLayer(
+                factory : me._getLayerFactory(layer.type_arg),
+                type_arg: layer.type_arg,
+                priority: index,
+                visible : layer.visible,
+                style   : layer['style'],
+                options : layer['options'],
+            );
+        }
+    },
+
+    #
+    # Return MapStructure layer factory for given layer type
+    #
+    # @param  string  typeArg
+    # @return hash
+    #
+    _getLayerFactory: func(typeArg) {
+        return (typeArg == gui.widgets.FlightMap.PROVIDER_OSM or typeArg == gui.widgets.FlightMap.PROVIDER_OTM)
+            ? canvas.OverlayLayer
+            : canvas.SymbolLayer;
+    },
+
+    #
+    # Update map position, aircraft symbol, flight track, and wind indicator
     #
     # @param  ghost  model  FlightMap model
+    # @param  bool  forceUpdate
+    # @return void
+    #
+    updateMap: func(model, forceUpdate = 0) {
+        if (model._trackItems == nil or model._trackItemsSize == 0) {
+            return;
+        }
+
+        if (!me._isInitialized or me._map == nil) {
+            me.reDrawContent(model);
+            return;
+        }
+
+        var track = model.getCurrentTrackItem();
+        if (track == nil) {
+            return;
+        }
+
+        me._zoomLabel.setText(me._formatRangeLabel(model));
+        me._windBarbs.draw(model, track.wind_heading, track.wind_speed);
+
+        if (model._centerOnAircraft) {
+            me._controller.setPosition(track.lat, track.lon);
+        } else {
+            me._map.update();
+        }
+    },
+
+    #
+    # Update active raster provider layer (OSM / LOGBOOK_OTM)
+    #
+    # @param  ghost  model  FlightMap model
+    # @return void
+    #
+    updateProvider: func(model) {
+        if (me._map == nil) {
+            return;
+        }
+
+        me.setLayerVisible(
+            gui.widgets.FlightMap.PROVIDER_OSM,
+            model._mapProvider == gui.widgets.FlightMap.PROVIDER_OSM,
+        );
+
+        me.setLayerVisible(
+            gui.widgets.FlightMap.PROVIDER_OTM,
+            model._mapProvider == gui.widgets.FlightMap.PROVIDER_OTM,
+        );
+    },
+
+    #
+    # Update map zoom range and refresh layers
+    #
+    # @param  ghost  model  FlightMap model
+    # @return void
+    #
+    updateZoom: func(model) {
+        if (me._map == nil) {
+            return;
+        }
+
+        var (w, h) = model._size;
+        me._updateMapRange(model, w, h);
+        me._updateAirportLayers();
+        me._zoomLabel.setText(me._formatRangeLabel(model));
+
+        me._controller.update_pos(updateLayers: false);
+        me._map.update();
+    },
+
+    #
+    # Update visibility of airport-related layers (APT/SEA/HELI vs TAXI/RWY/TWR) based on zoom range
+    #
+    # @return void
+    #
+    _updateAirportLayers: func {
+        if (me._map == nil) {
+            return;
+        }
+
+        var isZoomInRange  = (me._map.getZoomRange() <= me.RWY_MAX_ZOOM_NM);
+        var showAptLayout  = (me._isAptEnabled  and isZoomInRange);
+        var showSeaLayout  = (me._isSeaEnabled  and isZoomInRange);
+        var showHeliLayout = (me._isHeliEnabled and isZoomInRange);
+
+        me._setLayerVisibility("APT",      me._isAptEnabled  and !isZoomInRange);
+        me._setLayerVisibility("SEA",      me._isSeaEnabled  and !isZoomInRange);
+        me._setLayerVisibility("HELI",     me._isHeliEnabled and !isZoomInRange);
+        me._setLayerVisibility("TAXI",     showAptLayout);
+        me._setLayerVisibility("RWY",      showAptLayout);
+        me._setLayerVisibility("TWR",      showAptLayout);
+        me._setLayerVisibility("RWY_SEA",  showSeaLayout);
+        me._setLayerVisibility("TWR_SEA",  showSeaLayout);
+        me._setLayerVisibility("RWY_HELI", showHeliLayout);
+        me._setLayerVisibility("TWR_HELI", showHeliLayout);
+    },
+
+    #
+    # Update layer visibility only if it changed
+    #
+    # @param  string  name
+    # @param  bool  visible
+    # @return void
+    #
+    _setLayerVisibility: func(name, visible) {
+        var layer = me._map.getLayer(name);
+        if (layer != nil and layer.getVisible() != visible) {
+            layer.setVisible(visible);
+            if (visible) {
+                layer.update();
+            }
+        }
+    },
+
+    #
+    # Toggle visibility of a MapStructure layer
+    #
+    # @param  string  name
+    # @param  bool  visible
+    # @return void
+    #
+    setLayerVisible: func(name, visible) {
+        if (me._map == nil) {
+            return;
+        }
+
+        if (name == "APT") {
+            me._isAptEnabled = visible;
+            me._updateAirportLayers();
+            return;
+        }
+
+        if (name == "SEA") {
+            me._isSeaEnabled = visible;
+            me._updateAirportLayers();
+            return;
+        }
+
+        if (name == "HELI") {
+            me._isHeliEnabled = visible;
+            me._updateAirportLayers();
+            return;
+        }
+
+        var layer = me._map.getLayer(name);
+        if (layer != nil) {
+            layer.setVisible(visible);
+            if (visible) {
+                layer.update();
+            }
+        }
+    },
+
+    #
+    # Recalculate screenRange and query range in NM to cover entire widget.
+    #
+    # @param  ghost  model  FlightMap model
+    # @param  double  w
+    # @param  double  h
+    # @return void
+    #
+    _updateMapRange: func(model, w, h) {
+        if (me._map == nil) {
+            return;
+        }
+
+        var zoomNm = model.getZoomRangeNm();
+        var refRadius = math.max(1.0, h / 2.0);
+        var cornerPx = math.sqrt((w * w + h * h) / 4.0) * 1.05;
+        var searchRangeNm = (cornerPx / refRadius) * zoomNm;
+
+        me._map.setScreenRange(cornerPx);
+        me._map.setRange(searchRangeNm);
+        me._map.setZoomRange(zoomNm);
+    },
+
+    #
+    # Format zoom/range label text.
+    #
+    # @param  ghost  model  FlightMap model.
+    # @return string
+    #
+    _formatRangeLabel: func(model) {
+        return sprintf("Range %g NM", model.getZoomRangeNm());
+    },
+
+    #
+    # Add mouse events to map view (click on track, drag to pan, wheel to zoom).
+    #
+    # @param  ghost  model  FlightMap model.
     # @return void
     #
     _addEvents: func(model) {
@@ -152,80 +576,136 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._isEventsSet = true;
 
         me._content.addEventListener("click", func(e) {
-            # Find the path point closest to the click
-            var minDistance = nil;
-            var position = nil;
-            var distance = 0;
-
-            foreach (var point; me._flightPath.getPointsToDraw()) {
-                distance = me._getDistance({ x: e.localX, y: e.localY }, { x: point.x, y: point.y });
-
-                if (distance < 50 # <- ignore points further than 50 px
-                    and (minDistance == nil or distance < minDistance)
-                ) {
-                    minDistance = distance;
-                    position = point.position;
-                }
+            if (me._isDragging or me._map == nil or model._trackItemsSize == 0) {
+                return;
             }
 
+            var position = me._findClosestTrackPosition(model, e.localX, e.localY);
             if (position != nil) {
                 model.setTrackPosition(position);
                 model._updatePosition();
             }
         });
 
+        me._content.addEventListener("dblclick", func(e) {
+            model.setCenterOnAircraft(true);
+        });
+
+        me._content.addEventListener("drag", func(e) {
+            if (e.button != me.MOUSE_BUTTON_LEFT or me._controller == nil) {
+                return;
+            }
+
+            var dx = -e.deltaX;
+            var dy = -e.deltaY;
+            if (dx == 0 and dy == 0) {
+                return;
+            }
+
+            me._isDragging = true;
+            model._centerOnAircraft = false;
+            me._controller.panByPixels(dx, dy);
+        });
+
+        var finishDrag = func(e) {
+            if (e.button != me.MOUSE_BUTTON_LEFT) {
+                return;
+            }
+
+            if (me._isDragging) {
+                me._isDragging = false;
+                if (me._map != nil) {
+                    me._map.update();
+                }
+            }
+        };
+
+        me._content.addEventListener("dragend", finishDrag);
+        me._content.addEventListener("mouseup", finishDrag);
+
         # Zoom map by scroll wheel
         me._content.addEventListener("wheel", func(e) {
-            # e.deltaY = 1 or -1
-            model._changeZoom(e.deltaY);
-            model._updateZoom();
+            if (me._map == nil) {
+                return;
+            }
 
-            me.updateTiles(model);
+            var targetIdx = model.getZoomLevel();
+            if (e.deltaY > 0) {
+                targetIdx -= 1; # zoom in
+            } elsif (e.deltaY < 0) {
+                targetIdx += 1; # zoom out
+            }
+
+            var maxIdx = size(gui.widgets.FlightMap.ZOOM_LEVELS) - 1;
+            if (targetIdx < 0 or targetIdx > maxIdx or targetIdx == model.getZoomLevel()) {
+                return;
+            }
+
+            if (!model.isCenterOnAircraft() and me._controller != nil) {
+                var oldZoomNm = model.getZoomRangeNm();
+                var newZoomNm = gui.widgets.FlightMap.ZOOM_LEVELS[targetIdx];
+                var scaleRatio = newZoomNm / oldZoomNm;
+
+                var (w, h) = model._size;
+                var offX = e.localX - (w / 2.0);
+                var offY = e.localY - (h / 2.0);
+
+                var panFactor = 1.0 - scaleRatio;
+                me._controller.panByPixels(offX * panFactor, offY * panFactor);
+            }
+
+            model.setZoomIndex(targetIdx);
+            model._updateZoom();
         });
     },
 
     #
-    # Calculate distance between 2 points
+    # Find index of the track item closest to the clicked pixel coordinates.
     #
-    # @param  hash  p1
-    # @param  hash  p2
-    # @return double
+    # @param  ghost  model  FlightMap model.
+    # @param  double  localX
+    # @param  double  localY
+    # @return int|nil
     #
-    _getDistance: func(p1, p2) {
-        return math.sqrt(math.pow(p2.x - p1.x, 2) + math.pow(p2.y - p1.y, 2));
-    },
+    _findClosestTrackPosition: func(model, localX, localY) {
+        var mapPos = me._map.getPosCoord();
+        var rangeNm = me._map.getRange();
+        var screenRange = me._map.getScreenRange();
+        if (mapPos == nil or rangeNm == nil or screenRange == nil or screenRange <= 0) {
+            return nil;
+        }
 
-    #
-    # Calculate how many tiles you need in width and height depending on the widget size.
-    #
-    # @param  ghost  model  FlightMap model
-    # @return  void
-    #
-    _calculateNumTiles: func(model) {
-        me._numTiles.x = math.ceil(model._size[0] / gui.widgets.FlightMap.TILE_SIZE) + 1;
-        me._numTiles.y = math.ceil(model._size[1] / gui.widgets.FlightMap.TILE_SIZE) + 1;
-    },
+        var (w, h) = model._size;
+        var dx = localX - (w / 2.0);
+        var dy = localY - (h / 2.0);
 
-    #
-    # Initialize the map by setting up a grid of raster images.
-    #
-    # @param  ghost  model  FlightMap model
-    # @return void
-    #
-    _createTiles: func(model) {
-        me._tiles = setsize([], me._numTiles.x);
+        var screenResM = (rangeNm * globals.NM2M) / screenRange;
+        var distM = math.sqrt(dx * dx + dy * dy) * screenResM;
+        var course = geo.normdeg(math.atan2(dx, -dy) * globals.R2D + (me._map.getHdg() or 0));
 
-        for (var x = 0; x < me._numTiles.x; x += 1) {
-            me._tiles[x] = setsize([], me._numTiles.y);
+        var clickCoord = geo.Coord.new(mapPos);
+        clickCoord.apply_course_distance(course, distM);
 
-            for (var y = 0; y < me._numTiles.y; y += 1) {
-                me._tiles[x][y] = me._content.createChild("image", "map-tile")
-                    .setColorFill(model._colorFill);
+        var maxDistM = 50.0 * screenResM; # ignore clicks further than 50 px
+        var minDistM = nil;
+        var bestPos = nil;
+        var ptCoord = geo.Coord.new();
+
+        forindex (var i; model._trackItems) {
+            var item = model._trackItems[i];
+            ptCoord.set_latlon(item.lat, item.lon);
+            var d = clickCoord.distance_to(ptCoord);
+            if (d < maxDistM and (minDistM == nil or d < minDistM)) {
+                minDistM = d;
+                bestPos = i;
             }
         }
+
+        return bestPos;
     },
 
     #
+    # @param  hash  parent
     # @param  int  x, y
     # @param  string  label
     # @param  string  alignment
@@ -235,6 +715,7 @@ DefaultStyle.widgets["flight-map-view"] = {
     # @return ghost  Text element
     #
     _createText: func(
+        parent,
         x,
         y,
         label,
@@ -243,7 +724,7 @@ DefaultStyle.widgets["flight-map-view"] = {
         font = "LiberationFonts/LiberationMono-Regular.ttf",
         color = nil,
     ) {
-        return me._content.createChild("text")
+        return parent.createChild("text")
             .setTranslation(x, y)
             .setText(label)
             .setAlignment(alignment)
@@ -251,172 +732,5 @@ DefaultStyle.widgets["flight-map-view"] = {
             .setFont(font)
             .setColor(color == nil ? me._textColor : color)
             .setColorFill(me._bgColor);
-    },
-
-    #
-    # This is the callback that will be regularly called by the timer to update the map
-    #
-    # @param  ghost  model  FlightMap model
-    # @param  bool  forceSetTile
-    # @return void
-    #
-    updateTiles: func(model, forceSetTile = 0) {
-        if (model._trackItems == nil or model._trackItemsSize == 0) {
-            return;
-        }
-
-        if (!me._isReDrew) {
-            # First must be call reDrawContent for create objects to draw
-            me.reDrawContent(model);
-            return;
-        }
-
-        me._zoomLabel.setText("Zoom " ~ model._zoom);
-
-        var track = model._trackItems[model._position];
-
-        me._planeIcon.draw(
-            x     : gui.widgets.FlightMap.TILE_SIZE * me._centerTileOffset.x,
-            y     : gui.widgets.FlightMap.TILE_SIZE * me._centerTileOffset.y,
-            rotate: track.heading_true
-        );
-        me._windBarbs.draw(model, track.wind_heading, track.wind_speed);
-
-        me._resetTileBoundaries();
-
-        # Get current position
-        var lat = track.lat;
-        var lon = track.lon;
-
-        var scale = math.pow(2, model._zoom);
-
-        var latRad = lat * globals.D2R;
-        var mercatorY = math.ln(math.tan(latRad) + 1 / math.cos(latRad));
-
-        var offset = {
-            x: scale * ((lon + 180) / 360) - me._centerTileOffset.x,
-            y: (1 - mercatorY / math.pi) / 2 * scale - me._centerTileOffset.y,
-        };
-
-        var tileIndex = {
-            x: int(offset.x),
-            y: int(offset.y),
-        };
-
-        var ox = tileIndex.x - offset.x;
-        var oy = tileIndex.y - offset.y;
-
-        for (var x = 0; x < me._numTiles.x; x += 1) {
-            for (var y = 0; y < me._numTiles.y; y += 1) {
-                var trans = {
-                    x: int((ox + x) * gui.widgets.FlightMap.TILE_SIZE + 0.5),
-                    y: int((oy + y) * gui.widgets.FlightMap.TILE_SIZE + 0.5),
-                };
-
-                me._tiles[x][y].setTranslation(trans.x, trans.y);
-
-                me._setTileBoundaries(trans);
-
-                # Update tiles if needed
-                if (   tileIndex.x != me._lastTile.x
-                    or tileIndex.y != me._lastTile.y
-                    or forceSetTile
-                ) {
-                    me._updateSingleTile(model, x, y, offset);
-                }
-            }
-        }
-
-        me._lastTile.x = tileIndex.x;
-        me._lastTile.y = tileIndex.y;
-
-        me._flightPath.draw(model, me._centerTileOffset, me._tileBoundaries);
-    },
-
-    #
-    # Reset values of tile boundaries
-    #
-    # @return void
-    #
-    _resetTileBoundaries: func {
-        me._tileBoundaries.min.x = 0;
-        me._tileBoundaries.min.y = 0;
-        me._tileBoundaries.max.x = 0;
-        me._tileBoundaries.max.y = 0;
-    },
-
-    #
-    # Remember the extreme positions of map tiles
-    #
-    # @param  hash  trans  Translation vector of tile
-    # @return void
-    #
-    _setTileBoundaries: func(trans) {
-        if (trans.x > me._tileBoundaries.max.x) {
-            me._tileBoundaries.max.x = trans.x;
-        }
-
-        if (trans.x < me._tileBoundaries.min.x) {
-            me._tileBoundaries.min.x = trans.x;
-        }
-
-        if (trans.y > me._tileBoundaries.max.y) {
-            me._tileBoundaries.max.y = trans.y;
-        }
-
-        if (trans.y < me._tileBoundaries.min.y) {
-            me._tileBoundaries.min.y = trans.y;
-        }
-    },
-
-    #
-    # Update single map tile
-    #
-    # @param  ghost  model  FlightMap model object
-    # @param  int  x, y
-    # @param  hash  offset
-    # @return void
-    #
-    _updateSingleTile: func(model, x, y, offset) {
-        var pos = {
-            z: model._zoom,
-            x: int(offset.x + x),
-            y: int(offset.y + y),
-        };
-
-        (func {
-            var imgPath = model._makePath(pos);
-            var tile = me._tiles[x][y];
-
-            if (io.stat(imgPath) == nil) {
-                # image not found in cache, save in $FG_HOME
-                var imgUrl = model._makeUrl(pos);
-
-                http.save(imgUrl, imgPath)
-                    .done(func {
-                        tile.set("src", imgPath);
-                    })
-                    .fail(func(response) {
-                        logprint(LOG_ALERT, 'FlightMap Widget - failed to get image ', imgPath, ' ', response.status, ': ', response.reason);
-                    });
-            }
-            else { # cached image found, reusing
-                tile.set("src", imgPath);
-            }
-        })();
-    },
-
-    #
-    # Draw an invisible line to get the padding. It is needed when FlightMap is drawn inside ScrollArea.
-    #
-    # @param  ghost  model  FlightMap model
-    # @return void
-    #
-    _drawPaddingKeeper: func(model) {
-        me._content.createChild("path", "padding-keeper")
-            .moveTo(0, 0)
-            .horiz(model._size[0])
-            .setColor(0, 0, 0, 0)
-            .setStrokeLineWidth(1);
     },
 };

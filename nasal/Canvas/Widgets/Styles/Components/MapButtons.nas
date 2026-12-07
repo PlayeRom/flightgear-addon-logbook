@@ -90,7 +90,6 @@ var MapButtons = {
             e.stopPropagation();
 
             button.click(model);
-            model.hardUpdateView();
         });
 
         button.object.addEventListener("mouseenter", func(e) {

@@ -16,10 +16,26 @@ gui.widgets.FlightMap = {
     #
     # Constants
     #
-    ZOOM_MIN    : 3,
-    ZOOM_MAX    : 14,
-    ZOOM_DEFAULT: 10,
-    TILE_SIZE   : 256,
+    ZOOM_LEVELS: [
+        0.25,
+        0.5,
+        1,
+        2,
+        5,
+        10,
+        20,
+        30,
+        50,
+        80,
+        120,
+        200,
+        320,
+        480,
+    ],
+    DEFAULT_ZOOM_INDEX: 6, # 20 NM
+
+    PROVIDER_OSM: 'OSM',
+    PROVIDER_OTM: 'LOGBOOK_OTM',
 
     #
     # Constructor
@@ -39,21 +55,14 @@ gui.widgets.FlightMap = {
         obj._focus_policy = obj.NoFocus;
         obj._setView(style.createWidget(parent, "flight-map-view", cfg));
 
-        # Variables for map
-        obj._mapsBase = getprop("/sim/fg-home") ~ '/cache/maps';
-        obj._makeUrl  = nil;
-        obj._makePath = nil;
-
-        # The background color of the map, where the alpha channel makes the map more faded
-        obj._colorFill = [1.0, 1.0, 1.0, 1.0];
-
-        obj.setOpenStreetMap();
+        obj._mapProvider = gui.widgets.FlightMap.PROVIDER_OSM;
+        obj._centerOnAircraft = true;
 
         # Vector of hashes with flight data
         obj._trackItems = [];
         obj._trackItemsSize = 0;
 
-        obj._zoom = gui.widgets.FlightMap.ZOOM_DEFAULT;
+        obj._zoomIndex = gui.widgets.FlightMap.DEFAULT_ZOOM_INDEX;
 
         # Current index of obj._trackItems
         obj._position = 0;
@@ -67,10 +76,18 @@ gui.widgets.FlightMap = {
         obj._objCallbackZoom = nil;
 
         # A mode where new track points are added live.
-        # In this mode, drawing the flight path is less optimal.
         obj._isLiveUpdateMode = false;
 
         return obj;
+    },
+
+    #
+    # Destructor
+    #
+    # @return void
+    #
+    del: func {
+        me._view.del();
     },
 
     #
@@ -79,21 +96,61 @@ gui.widgets.FlightMap = {
     # @return void
     #
     setOpenStreetMap: func {
-        me._makeUrl  = string.compileTemplate('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
-        me._makePath = string.compileTemplate(me._mapsBase ~ '/osm-cache/{z}/{x}/{y}.png');
-        me._colorFill = [1.0, 1.0, 1.0, 0.7];
+        me._mapProvider = gui.widgets.FlightMap.PROVIDER_OSM;
+        me._view.updateProvider(me);
     },
 
     #
     # Use OpenTopoMap tiles
-    # https://opentopomap.org/about
     #
     # @return void
     #
     setOpenTopoMap: func {
-        me._makeUrl  = string.compileTemplate('https://tile.opentopomap.org/{z}/{x}/{y}.png');
-        me._makePath = string.compileTemplate(me._mapsBase ~ '/opentopomap-cache/{z}/{x}/{y}.png');
-        me._colorFill = [1.0, 1.0, 1.0, 0.5];
+        me._mapProvider = gui.widgets.FlightMap.PROVIDER_OTM;
+        me._view.updateProvider(me);
+    },
+
+    #
+    # Get active raster map provider layer name
+    #
+    # @return string
+    #
+    getMapProvider: func {
+        return me._mapProvider;
+    },
+
+    #
+    # Enable or disable centering the map on the aircraft track position
+    #
+    # @param  bool  value
+    # @return ghost
+    #
+    setCenterOnAircraft: func(value) {
+        me._centerOnAircraft = value;
+        if (value) {
+            me._view.updateMap(me);
+        }
+
+        return me;
+    },
+
+    #
+    # @return bool
+    #
+    isCenterOnAircraft: func {
+        return me._centerOnAircraft;
+    },
+
+    #
+    # Set visibility of a MapStructure layer by name
+    #
+    # @param  string  name
+    # @param  bool  visible
+    # @return ghost
+    #
+    setLayerVisible: func(name, visible) {
+        me._view.setLayerVisible(name, visible);
+        return me;
     },
 
     #
@@ -115,8 +172,9 @@ gui.widgets.FlightMap = {
     #
     setTrackItems: func(trackItems, withResetPosition = true) {
         if (withResetPosition) {
-            me._zoom = gui.widgets.FlightMap.ZOOM_DEFAULT;
+            me._zoomIndex = gui.widgets.FlightMap.DEFAULT_ZOOM_INDEX;
             me._position = 0;
+            me._centerOnAircraft = true;
         }
 
         me._trackItems     = trackItems[:]; # copy vector instead of reference
@@ -146,13 +204,13 @@ gui.widgets.FlightMap = {
     },
 
     #
-    # Soft redraw tiles and path
+    # Soft redraw map and layers
     #
     # @param  bool  forceSetTile
     # @return void
     #
     softUpdateView: func(forceSetTile = false) {
-        me._view.updateTiles(me, forceSetTile);
+        me._view.updateMap(me, forceSetTile);
     },
 
     #
@@ -193,9 +251,13 @@ gui.widgets.FlightMap = {
     #
     # Get track item from current position
     #
-    # @return hash
+    # @return hash|nil
     #
     getCurrentTrackItem: func {
+        if (me._trackItemsSize == 0) {
+            return nil;
+        }
+
         return me.getTrackItemByPosition(me._position);
     },
 
@@ -209,42 +271,74 @@ gui.widgets.FlightMap = {
     },
 
     #
-    # Zoom in the map and redrew it
+    # Zoom in the map and redraw it
     #
     # @return ghost
     #
     zoomIn: func {
-        me._changeZoom(direction: 1);
-
-        me._view.updateTiles(me);
-
+        me.setZoomIndex(me._zoomIndex - 1);
         return me;
     },
 
     #
-    # Zoom out the map and redrew it
+    # Zoom out the map and redraw it
     #
     # @return ghost
     #
     zoomOut: func {
-        me._changeZoom(direction: -1);
-
-        me._view.updateTiles(me);
-
+        me.setZoomIndex(me._zoomIndex + 1);
         return me;
     },
 
     #
-    # Set value of zoom level within certain limits
+    # Set zoom level by discrete index in ZOOM_LEVELS.
     #
-    # @param  int  direction  If 0 then without changing, -1 for zoom out or +1 for zoom in
-    # @return int  Current zoom level
+    # @param  int  idx
+    # @return bool  True if zoom index changed.
     #
-    _changeZoom: func(direction) {
-        var min = math.min(gui.widgets.FlightMap.ZOOM_MAX, me._zoom + direction);
-        me._zoom = math.max(gui.widgets.FlightMap.ZOOM_MIN, min);
+    setZoomIndex: func(idx) {
+        var maxIdx = size(gui.widgets.FlightMap.ZOOM_LEVELS) - 1;
+        var clamped = math.clamp(idx, 0, maxIdx);
+        if (clamped == me._zoomIndex) {
+            return false;
+        }
 
-        return me._zoom;
+        me._zoomIndex = clamped;
+        me._view.updateZoom(me);
+
+        return true;
+    },
+
+    #
+    # @return bool
+    #
+    canZoomIn: func {
+        return me._zoomIndex > 0;
+    },
+
+    #
+    # @return bool
+    #
+    canZoomOut: func {
+        return me._zoomIndex < size(gui.widgets.FlightMap.ZOOM_LEVELS) - 1;
+    },
+
+    #
+    # Get current zoom range in NM.
+    #
+    # @return double
+    #
+    getZoomRangeNm: func {
+        return gui.widgets.FlightMap.ZOOM_LEVELS[me._zoomIndex];
+    },
+
+    #
+    # Get current zoom level (index).
+    #
+    # @return int
+    #
+    getZoomLevel: func {
+        return me._zoomIndex;
     },
 
     #
@@ -254,8 +348,7 @@ gui.widgets.FlightMap = {
     #
     goStartTrack: func {
         me._position = 0;
-
-        me._view.updateTiles(me);
+        me._view.updateMap(me);
 
         return me;
     },
@@ -267,8 +360,7 @@ gui.widgets.FlightMap = {
     #
     goEndTrack: func {
         me._position = me.getTrackLastIndex();
-
-        me._view.updateTiles(me);
+        me._view.updateMap(me);
 
         return me;
     },
@@ -281,10 +373,8 @@ gui.widgets.FlightMap = {
     #
     goNextTrack: func(interval = 1) {
         me._position += interval;
-
         me._protectMaxPosition();
-
-        me._view.updateTiles(me);
+        me._view.updateMap(me);
 
         return me;
     },
@@ -300,7 +390,7 @@ gui.widgets.FlightMap = {
 
         me._protectMinPosition();
 
-        me._view.updateTiles(me);
+        me._view.updateMap(me);
 
         return me;
     },
@@ -317,7 +407,7 @@ gui.widgets.FlightMap = {
         me._protectMinPosition();
         me._protectMaxPosition();
 
-        me._view.updateTiles(me);
+        me._view.updateMap(me);
 
         return me;
     },
@@ -325,7 +415,7 @@ gui.widgets.FlightMap = {
     #
     # Get current index position
     #
-    # @return int  Index position of me_tractItems vector
+    # @return int  Index position of me._trackItems vector.
     #
     getTrackPosition: func {
         return me._position;
@@ -355,19 +445,10 @@ gui.widgets.FlightMap = {
     },
 
     #
-    # Get current zool level
-    #
-    # @return int  Map zoom level
-    #
-    getZoomLevel: func {
-        return me._zoom;
-    },
-
-    #
     # Set callback function for position update
     #
-    # @param  func|nil  callback  Callback function, if nil then callback will be disabled
-    # @param  hash|nil  objCallback  Class as owner of callback function if nil then reference for callback will not be used
+    # @param  func|nil  callback  Callback function, if nil then callback will be disabled.
+    # @param  hash|nil  objCallback  Class as owner of callback function.
     # @return ghost
     #
     setUpdatePositionCallback: func(callback, objCallback = nil) {
@@ -391,8 +472,8 @@ gui.widgets.FlightMap = {
     #
     # Set callback function for zoom update
     #
-    # @param  func|nil  callback  Callback function, if nil then callback will be disabled
-    # @param  hash|nil  objCallback  Class as owner of callback function, if nil then reference for callback will not be used
+    # @param  func|nil  callback  Callback function, if nil then callback will be disabled.
+    # @param  hash|nil  objCallback  Class as owner of callback function.
     # @return ghost
     #
     setUpdateZoomCallback: func(callback, objCallback = nil) {

@@ -80,6 +80,7 @@ var FlightAnalysisDialog = {
     #
     del: func {
         me._playTimer.stop();
+        me._mapView.del();
 
         call(PersistentDialog.del, [], me);
     },
