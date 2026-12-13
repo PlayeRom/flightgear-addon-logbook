@@ -69,8 +69,7 @@ SymbolLayer.Controller.add(ApsLogbookController.name, ApsLogbookController);
 
 SymbolLayer.add(ApsLogbookController.name, {
     parents: [SingleSymbolLayer],
-    # type: 'APS', # APS.symbol from FGData
-    type: ApsLogbookController.name, # symbol
+    type: 'APS', # APS.symbol from FGData
     df_controller: ApsLogbookController,
     df_priority: nil,
     df_options: {
