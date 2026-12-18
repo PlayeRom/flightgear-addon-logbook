@@ -154,6 +154,16 @@ gui.widgets.FlightMap = {
     },
 
     #
+    # Return whether a MapStructure layer group is enabled.
+    #
+    # @param  string  name
+    # @return bool
+    #
+    isLayerEnabled: func(name) {
+        return me._view.isLayerEnabled(name);
+    },
+
+    #
     # Set track items
     #
     # @param  vector  trackItems  Vector of hashes with flight data:

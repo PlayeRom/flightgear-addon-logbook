@@ -35,12 +35,14 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._map        = nil;
         me._controller = nil;
 
-        me._isEventsSet   = false;
-        me._isInitialized = false;
-        me._isDragging    = false;
-        me._isAptEnabled  = true;
-        me._isSeaEnabled  = true;
-        me._isHeliEnabled = true;
+        me._isEventsSet      = false;
+        me._isInitialized    = false;
+        me._isDragging       = false;
+        me._isAptEnabled     = true;
+        me._isSeaEnabled     = false;
+        me._isHeliEnabled    = false;
+        me._isNavAidsEnabled = true;
+        me._isFixEnabled     = false;
 
         me._lastSize = { w: nil, h: nil };
 
@@ -89,6 +91,8 @@ DefaultStyle.widgets["flight-map-view"] = {
                 if (track != nil) {
                     me._windBarbs.draw(model, track.wind_heading, track.wind_speed);
                 }
+
+                me._mapButtons.updateLayout(model);
             } elsif (me._emptyText != nil) {
                 me._emptyText.setTranslation(int(w / 2), int(h / 2));
             }
@@ -275,7 +279,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             {
                 type_arg: "ILS",
-                visible : true,
+                visible : me._isAptEnabled,
                 style   : {
                     color_active: canvas.Symbol.COLOR.ACTIVE_LIGHT,
                     text_font: Symbol.FONT.BOLD,
@@ -312,7 +316,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             {
                 type_arg: "NDB",
-                visible : true,
+                visible : me._isNavAidsEnabled,
                 style   : {
                     scale_factor: 1.0,
                     text_size   : 28 * 0.6 / 1.0, # APT text size * APT scale / NDB scale
@@ -321,7 +325,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             {
                 type_arg: "FIX",
-                visible : false,
+                visible : me._isFixEnabled,
                 style   : {
                     color       : canvas.Symbol.COLOR.FIX_LIGHT,
                     scale_factor: 0.6,
@@ -330,7 +334,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             {
                 type_arg: "DME",
-                visible : true,
+                visible : me._isNavAidsEnabled,
                 style   : {
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
@@ -338,7 +342,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             {
                 type_arg: "VOR",
-                visible : true,
+                visible : me._isNavAidsEnabled,
                 style   : {
                     color_active: canvas.Symbol.COLOR.ACTIVE_LIGHT,
                     scale_factor: 0.6,
@@ -406,6 +410,7 @@ DefaultStyle.widgets["flight-map-view"] = {
 
         me._zoomLabel.setText(me._formatRangeLabel(model));
         me._windBarbs.draw(model, track.wind_heading, track.wind_speed);
+        me._mapButtons.updateToggleState("CENTER", model.isCenterOnAircraft());
         me._controller.updateTrack(track, forceUpdate);
     },
 
@@ -472,10 +477,29 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._setLayerVisibility("TAXI",     showAptLayout);
         me._setLayerVisibility("RWY",      showAptLayout);
         me._setLayerVisibility("TWR",      showAptLayout);
+        me._setLayerVisibility("ILS",      me._isAptEnabled);
         me._setLayerVisibility("RWY_SEA",  showSeaLayout);
         me._setLayerVisibility("TWR_SEA",  showSeaLayout);
         me._setLayerVisibility("RWY_HELI", showHeliLayout);
         me._setLayerVisibility("TWR_HELI", showHeliLayout);
+    },
+
+    #
+    # Return whether a MapStructure layer group is enabled.
+    #
+    # @param  string  name
+    # @return bool
+    #
+    isLayerEnabled: func(name) {
+        if (name == "APT")  return me._isAptEnabled;
+        if (name == "SEA")  return me._isSeaEnabled;
+        if (name == "HELI") return me._isHeliEnabled;
+        if (name == "NAV")  return me._isNavAidsEnabled;
+        if (name == "FIX")  return me._isFixEnabled;
+        if (me._map == nil) return false;
+
+        var layer = me._map.getLayer(name);
+        return layer != nil and layer.getVisible();
     },
 
     #
@@ -522,6 +546,20 @@ DefaultStyle.widgets["flight-map-view"] = {
         if (name == "HELI") {
             me._isHeliEnabled = visible;
             me._updateAirportLayers();
+            return;
+        }
+
+        if (name == "NAV") {
+            me._isNavAidsEnabled = visible;
+            me._setLayerVisibility("VOR", visible);
+            me._setLayerVisibility("DME", visible);
+            me._setLayerVisibility("NDB", visible);
+            return;
+        }
+
+        if (name == "FIX") {
+            me._isFixEnabled = visible;
+            me._setLayerVisibility("FIX", visible);
             return;
         }
 
@@ -609,7 +647,10 @@ DefaultStyle.widgets["flight-map-view"] = {
             }
 
             me._isDragging = true;
-            model._centerOnAircraft = false;
+            if (model._centerOnAircraft) {
+                model._centerOnAircraft = false;
+                me._mapButtons.updateToggleState("CENTER", false);
+            }
             me._controller.panByPixels(dx, dy);
         });
 
