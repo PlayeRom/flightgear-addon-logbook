@@ -133,6 +133,11 @@ var LogbookController = {
 
         me._updateLayer("ApsLogbook");
 
+        var updateFltNow = (me._flightModel._isLiveUpdateMode or forceUpdate);
+        if (updateFltNow) {
+            me._updateLayer("FltLogbook");
+        }
+
         var provider = me._flightModel.getMapProvider();
         me._updateLayer(provider);
 
@@ -142,7 +147,9 @@ var LogbookController = {
             me._lastFullUpdateLon  = track.lon;
 
             me.map.update(func(layer) {
-                return layer.type != "ApsLogbook" and layer.type != provider;
+                return layer.type != "ApsLogbook"
+                    and layer.type != provider
+                    and (!updateFltNow or layer.type != "FltLogbook");
             });
         }
     },
