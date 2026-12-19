@@ -434,6 +434,8 @@ DefaultStyle.widgets["flight-map-view"] = {
             gui.widgets.FlightMap.PROVIDER_OTM,
             model._mapProvider == gui.widgets.FlightMap.PROVIDER_OTM,
         );
+
+        me._mapButtons.updateProviderState(model);
     },
 
     #

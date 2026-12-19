@@ -21,13 +21,11 @@ var MapButtons = {
     new: func {
         return {
             parents: [MapButtons],
-            _SIZE: 32, # provider button/image size in pixels
+            _BUTTON_SIZE: 30, # button size in pixels
+            _PROVIDER_ICON_SIZE: 22, # PNG icon size inside provider button
             _POS_X: 20,
             _POS_Y: 50,
-            _MARGIN: 10, # space between provider buttons
-            _HOVER_ZOOM: 4, # pixels how much the provider button enlarges on hover
-            _TOGGLE_SIZE: 30, # layer toggle button size in pixels
-            _TOGGLE_MARGIN: 6, # space between layer toggle buttons
+            _MARGIN: 6, # space between buttons
             _TOGGLE_POS_X: 20,
             _TOGGLE_BOTTOM_MARGIN: 16,
             _toggleBar: nil,
@@ -36,15 +34,27 @@ var MapButtons = {
             _tooltipText: nil,
             _mapButtons: [
                 {
-                    object: nil,
+                    provider: gui.widgets.FlightMap.PROVIDER_OSM,
                     label: "OpenStreetMap",
                     file: "Textures/OpenStreetMap.png",
+                    group: nil,
+                    bg: nil,
+                    bevelTL: nil,
+                    bevelBR: nil,
+                    icon: nil,
+                    hovered: false,
                     click: func(model) { model.setOpenStreetMap(); },
                 },
                 {
-                    object: nil,
+                    provider: gui.widgets.FlightMap.PROVIDER_OTM,
                     label: "OpenTopoMap",
                     file: "Textures/OpenTopoMap.png",
+                    group: nil,
+                    bg: nil,
+                    bevelTL: nil,
+                    bevelBR: nil,
+                    icon: nil,
+                    hovered: false,
                     click: func(model) { model.setOpenTopoMap(); },
                 },
             ],
@@ -157,30 +167,147 @@ var MapButtons = {
         }
 
         var height = model._size[1];
-        var y = height - me._TOGGLE_SIZE - me._TOGGLE_BOTTOM_MARGIN;
+        var y = height - me._BUTTON_SIZE - me._TOGGLE_BOTTOM_MARGIN;
         me._toggleBar.setTranslation(me._TOGGLE_POS_X, y);
     },
 
     #
-    # Create vertical OSM/OTM provider image buttons in the top-left corner.
+    # Update pressed/unpressed visual state for provider buttons (radio behavior).
+    #
+    # @param  ghost  model  FlightMap model object.
+    # @return void
+    #
+    updateProviderState: func(model) {
+        var activeProvider = model.getMapProvider();
+        foreach (var btn; me._mapButtons) {
+            if (btn.bg != nil) {
+                me._updateProviderVisual(btn, btn.provider == activeProvider);
+            }
+        }
+    },
+
+    #
+    # Update pressed/unpressed visual state for a specific toggle button.
+    #
+    # @param  string  layer     Button identifier (e.g. "CENTER", "APT").
+    # @param  bool    isActive  New active state.
+    # @return void
+    #
+    updateToggleState: func(layer, isActive) {
+        foreach (var btn; me._layerButtons) {
+            if (btn.layer == layer and btn.bg != nil) {
+                me._updateToggleVisual(btn, isActive);
+                return;
+            }
+        }
+    },
+
+    #
+    # Create shared beveled button frame (group, rounded background, and bevel edges).
+    #
+    # @param  hash    parent  Canvas parent group.
+    # @param  string  name    Group element name.
+    # @param  double  x       X offset inside parent.
+    # @param  double  y       Y offset inside parent.
+    # @param  hash    button  Button hash to populate with group/bg/bevelTL/bevelBR.
+    # @return void
+    #
+    _createButtonFrame: func(parent, name, x, y, button) {
+        var btnSize = me._BUTTON_SIZE;
+
+        button.hovered = false;
+        button.group = parent.createChild("group", name)
+            .set("z-index", 5)
+            .setTranslation(x, y);
+
+        button.bg = button.group.createChild("path")
+            .rect(0, 0, btnSize, btnSize, { "border-radius": 4 })
+            .setStrokeLineWidth(1);
+
+        button.bevelTL = button.group.createChild("path")
+            .moveTo(1.5, btnSize - 2.5)
+            .vertTo(1.5)
+            .horizTo(btnSize - 2.5)
+            .setStrokeLineWidth(1);
+
+        button.bevelBR = button.group.createChild("path")
+            .moveTo(btnSize - 1.5, 2.5)
+            .vertTo(btnSize - 1.5)
+            .horizTo(2.5)
+            .setStrokeLineWidth(1);
+    },
+
+    #
+    # Apply pressed (active) or raised (inactive) bevel shading to a button frame.
+    #
+    # @param  hash  button    Button hash with bg/bevelTL/bevelBR/hovered.
+    # @param  bool  isActive  Whether the button is currently pressed.
+    # @return void
+    #
+    _applyButtonFrameVisual: func(button, isActive) {
+        if (isActive) {
+            button.bg
+                .setColorFill(button.hovered ? [0.96, 0.98, 1.0, 0.98] : [0.90, 0.93, 0.97, 0.92])
+                .setColor(0.30, 0.45, 0.65, 0.95);
+            button.bevelTL.setColor(0.45, 0.48, 0.55, 0.85);
+            button.bevelBR.setColor(1.0, 1.0, 1.0, 0.95);
+        } else {
+            button.bg
+                .setColorFill(button.hovered ? [0.95, 0.95, 0.95, 0.88] : [0.88, 0.88, 0.88, 0.68])
+                .setColor(0.55, 0.55, 0.55, 0.80);
+            button.bevelTL.setColor(1.0, 1.0, 1.0, 0.85);
+            button.bevelBR.setColor(0.48, 0.48, 0.48, 0.70);
+        }
+    },
+
+    #
+    # Create vertical OSM/OTM provider buttons in the top-left corner.
     #
     # @param  ghost  model    FlightMap model object.
     # @param  hash   context  Canvas context.
     # @return void
     #
     _createProviderButtons: func(model, context) {
+        var iconOffset = int((me._BUTTON_SIZE - me._PROVIDER_ICON_SIZE) * 0.5);
+        var activeProvider = model.getMapProvider();
+
         forindex (var i; me._mapButtons) {
-            me._mapButtons[i].object = me._createImg(context, me._mapButtons[i].file)
-                .setTranslation(
-                    me._POS_X,
-                    me._POS_Y + ((me._SIZE + me._MARGIN) * i),
-                );
+            var btn = me._mapButtons[i];
+            var y = me._POS_Y + ((me._BUTTON_SIZE + me._MARGIN) * i);
+
+            me._createButtonFrame(context, "provider-" ~ btn.provider, me._POS_X, y, btn);
+
+            btn.icon = btn.group.createChild("image")
+                .setFile(btn.file)
+                .setSize(me._PROVIDER_ICON_SIZE, me._PROVIDER_ICON_SIZE)
+                .setTranslation(iconOffset, iconOffset);
+
+            me._updateProviderVisual(btn, btn.provider == activeProvider);
 
             (func {
-                var index = i;
-                me._setProviderEvents(model, me._mapButtons[index], index);
+                var button = btn;
+                var buttonY = y;
+                me._setProviderEvents(model, button, buttonY);
             })();
         }
+    },
+
+    #
+    # Update visual state of a provider button.
+    #
+    # @param  hash  button    Provider button hash.
+    # @param  bool  isActive  Whether this provider is currently active.
+    # @return void
+    #
+    _updateProviderVisual: func(button, isActive) {
+        var iconOffset = int((me._BUTTON_SIZE - me._PROVIDER_ICON_SIZE) * 0.5);
+        var shift = isActive ? 1 : 0;
+
+        me._applyButtonFrameVisual(button, isActive);
+
+        button.icon
+            .setTranslation(iconOffset + shift, iconOffset + shift)
+            .setColorFill(1.0, 1.0, 1.0, isActive ? 1.0 : 0.45);
     },
 
     #
@@ -196,28 +323,9 @@ var MapButtons = {
 
         forindex (var i; me._layerButtons) {
             var btn = me._layerButtons[i];
-            var x = (me._TOGGLE_SIZE + me._TOGGLE_MARGIN) * i;
-            var btnSize = me._TOGGLE_SIZE;
+            var x = (me._BUTTON_SIZE + me._MARGIN) * i;
 
-            btn.hovered = false;
-            btn.group = me._toggleBar.createChild("group", "toggle-" ~ btn.layer)
-                .setTranslation(x, 0);
-
-            btn.bg = btn.group.createChild("path")
-                .rect(0, 0, btnSize, btnSize, { "border-radius": 4 })
-                .setStrokeLineWidth(1);
-
-            btn.bevelTL = btn.group.createChild("path")
-                .moveTo(1.5, btnSize - 2.5)
-                .vertTo(1.5)
-                .horizTo(btnSize - 2.5)
-                .setStrokeLineWidth(1);
-
-            btn.bevelBR = btn.group.createChild("path")
-                .moveTo(btnSize - 1.5, 2.5)
-                .vertTo(btnSize - 1.5)
-                .horizTo(2.5)
-                .setStrokeLineWidth(1);
+            me._createButtonFrame(me._toggleBar, "toggle-" ~ btn.layer, x, 0, btn);
 
             btn.iconGroup = btn.group.createChild("group");
             btn.iconCache = me._createIconCache(btn.layer);
@@ -263,7 +371,7 @@ var MapButtons = {
     },
 
     #
-    # Get function which draw symbol of given layer name.
+    # Get function which draws symbol of given layer name.
     #
     # @param  string  layer  Layer button identifier.
     # @return func
@@ -352,7 +460,7 @@ var MapButtons = {
             };
         }
 
-        die('MapButton::_getDrawIconFunc: unhandled layer ' ~ layer);
+        die('MapButtons::_getDrawIconFunc: unhandled layer ' ~ layer);
     },
 
     #
@@ -363,24 +471,12 @@ var MapButtons = {
     # @return void
     #
     _updateToggleVisual: func(button, isActive) {
-        var center = int(me._TOGGLE_SIZE * 0.5);
+        var center = int(me._BUTTON_SIZE * 0.5);
+        var shift = isActive ? 1 : 0;
         var iconColor = isActive ? button.color : [0.45, 0.45, 0.45, 0.65];
 
-        if (isActive) {
-            button.bg
-                .setColorFill(button.hovered ? [0.96, 0.98, 1.0, 0.98] : [0.90, 0.93, 0.97, 0.92])
-                .setColor(0.30, 0.45, 0.65, 0.95);
-            button.bevelTL.setColor(0.45, 0.48, 0.55, 0.85);
-            button.bevelBR.setColor(1.0, 1.0, 1.0, 0.95);
-            button.iconGroup.setTranslation(center + 1, center + 1);
-        } else {
-            button.bg
-                .setColorFill(button.hovered ? [0.95, 0.95, 0.95, 0.88] : [0.88, 0.88, 0.88, 0.68])
-                .setColor(0.55, 0.55, 0.55, 0.80);
-            button.bevelTL.setColor(1.0, 1.0, 1.0, 0.85);
-            button.bevelBR.setColor(0.48, 0.48, 0.48, 0.70);
-            button.iconGroup.setTranslation(center, center);
-        }
+        me._applyButtonFrameVisual(button, isActive);
+        button.iconGroup.setTranslation(center + shift, center + shift);
 
         if (button.layer == "CENTER") {
             button.icon.setColorFill(1.0, 1.0, 1.0, isActive ? 1.0 : 0.35);
@@ -396,25 +492,9 @@ var MapButtons = {
     },
 
     #
-    # Update pressed/unpressed visual state for a specific toggle button.
+    # Create reusable hover tooltip displayed above the layer toggle bar or next to provider buttons.
     #
-    # @param  string  layer     Button identifier (e.g. "CENTER", "APT").
-    # @param  bool    isActive  New active state.
-    # @return void
-    #
-    updateToggleState: func(layer, isActive) {
-        foreach (var btn; me._layerButtons) {
-            if (btn.layer == layer and btn.bg != nil) {
-                me._updateToggleVisual(btn, isActive);
-                return;
-            }
-        }
-    },
-
-    #
-    # Create reusable hover tooltip displayed above the layer toggle bar.
-    #
-    # @param  hash  parent  Canvas group for the toggle bar.
+    # @param  hash  parent  Canvas context group.
     # @return void
     #
     _createTooltip: func(parent) {
@@ -463,7 +543,7 @@ var MapButtons = {
     },
 
     #
-    # Hide the layer toggle tooltip.
+    # Hide the tooltip.
     #
     # @return void
     #
@@ -474,61 +554,35 @@ var MapButtons = {
     },
 
     #
-    # Create single provider image button.
+    # Set events for a provider button (radio-style toggle).
     #
-    # @param  hash    context  Canvas context on which button will be drawn.
-    # @param  string  file     File name with path.
-    # @return ghost            Image element.
-    #
-    _createImg: func(context, file) {
-        return context.createChild("image")
-            .setFile(file)
-            .setSize(me._SIZE, me._SIZE)
-            .set("z-index", 5);
-    },
-
-    #
-    # Set events for a provider image button.
-    #
-    # @param  ghost  model   FlightMap model object.
-    # @param  hash   button  Provider button hash.
-    # @param  int    index   Button index.
+    # @param  ghost   model    FlightMap model object.
+    # @param  hash    button   Provider button hash.
+    # @param  double  buttonY  Y offset inside context.
     # @return void
     #
-    _setProviderEvents: func(model, button, index) {
-        button.object.addEventListener("click", func(e) {
+    _setProviderEvents: func(model, button, buttonY) {
+        button.group.addEventListener("click", func(e) {
             e.stopPropagation();
 
             button.click(model);
+            me.updateProviderState(model);
         });
 
-        button.object.addEventListener("mouseenter", func(e) {
-            var y = me._POS_Y + ((me._SIZE + me._MARGIN) * index);
-            button.object
-                .setTranslation(
-                    me._POS_X - (me._HOVER_ZOOM / 2),
-                    y         - (me._HOVER_ZOOM / 2),
-                )
-                .setSize(
-                    me._SIZE + me._HOVER_ZOOM,
-                    me._SIZE + me._HOVER_ZOOM,
-                );
+        button.group.addEventListener("mouseenter", func(e) {
+            button.hovered = true;
+            me._updateProviderVisual(button, model.getMapProvider() == button.provider);
 
             me._showTooltip(
                 button.label,
-                me._POS_X + me._SIZE + 8,
-                y + int((me._SIZE - 20) * 0.5),
+                me._POS_X + me._BUTTON_SIZE + 8,
+                buttonY + int((me._BUTTON_SIZE - 20) * 0.5),
             );
         });
 
-        button.object.addEventListener("mouseleave", func(e) {
-            button.object
-                .setTranslation(
-                    me._POS_X,
-                    me._POS_Y + ((me._SIZE + me._MARGIN) * index),
-                )
-                .setSize(me._SIZE, me._SIZE);
-
+        button.group.addEventListener("mouseleave", func(e) {
+            button.hovered = false;
+            me._updateProviderVisual(button, model.getMapProvider() == button.provider);
             me._hideTooltip();
         });
     },
@@ -565,7 +619,7 @@ var MapButtons = {
             button.hovered = true;
             me._updateToggleVisual(button, getActive());
 
-            var barY = model._size[1] - me._TOGGLE_SIZE - me._TOGGLE_BOTTOM_MARGIN;
+            var barY = model._size[1] - me._BUTTON_SIZE - me._TOGGLE_BOTTOM_MARGIN;
             me._showTooltip(button.label, me._TOGGLE_POS_X + buttonX, barY - 26);
         });
 
