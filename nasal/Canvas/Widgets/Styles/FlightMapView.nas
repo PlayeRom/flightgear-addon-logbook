@@ -43,6 +43,8 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._isHeliEnabled    = false;
         me._isNavAidsEnabled = true;
         me._isFixEnabled     = false;
+        me._isRteEnabled     = true;
+        me._isWptEnabled     = true;
 
         me._lastSize = { w: nil, h: nil };
 
@@ -352,7 +354,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             # Logbook custom layers
             {
                 type_arg: "RteLogbook",
-                visible : true,
+                visible : me._isRteEnabled,
                 style   : {
                     line_width: 2,
                     color     : canvas.Symbol.COLOR.MAGENTA,
@@ -363,7 +365,7 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             {
                 type_arg: "WptLogbook",
-                visible : true,
+                visible : me._isWptEnabled,
                 style   : {
                     color       : canvas.Symbol.COLOR.WPT_LIGHT,
                     color_active: canvas.Symbol.COLOR.MAGENTA,
@@ -525,6 +527,8 @@ DefaultStyle.widgets["flight-map-view"] = {
         if (name == "HELI") return me._isHeliEnabled;
         if (name == "NAV")  return me._isNavAidsEnabled;
         if (name == "FIX")  return me._isFixEnabled;
+        if (name == "RTE")  return me._isRteEnabled;
+        if (name == "WPT")  return me._isWptEnabled;
         if (me._map == nil) return false;
 
         var layer = me._map.getLayer(name);
@@ -589,6 +593,18 @@ DefaultStyle.widgets["flight-map-view"] = {
         if (name == "FIX") {
             me._isFixEnabled = visible;
             me._setLayerVisibility("FIX", visible);
+            return;
+        }
+
+        if (name == "RTE") {
+            me._isRteEnabled = visible;
+            me._setLayerVisibility("RteLogbook", visible);
+            return;
+        }
+
+        if (name == "WPT") {
+            me._isWptEnabled = visible;
+            me._setLayerVisibility("WptLogbook", visible);
             return;
         }
 

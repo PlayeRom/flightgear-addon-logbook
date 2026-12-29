@@ -137,6 +137,32 @@ var MapButtons = {
                     icon: nil,
                     hovered: false,
                 },
+                {
+                    layer: "RTE",
+                    label: "Route",
+                    color: canvas.Symbol.COLOR.MAGENTA,
+                    group: nil,
+                    bg: nil,
+                    bevelTL: nil,
+                    bevelBR: nil,
+                    iconGroup: nil,
+                    iconCache: nil,
+                    icon: nil,
+                    hovered: false,
+                },
+                {
+                    layer: "WPT",
+                    label: "Waypoints",
+                    color: canvas.Symbol.COLOR.WPT_LIGHT,
+                    group: nil,
+                    bg: nil,
+                    bevelTL: nil,
+                    bevelBR: nil,
+                    iconGroup: nil,
+                    iconCache: nil,
+                    icon: nil,
+                    hovered: false,
+                },
             ],
         };
     },
@@ -454,6 +480,33 @@ var MapButtons = {
                     .moveTo(0, -14)
                     .lineTo(12.12, 7)
                     .lineTo(-12.12, 7)
+                    .close()
+                    .setStrokeLineWidth(line_width)
+                    .setColor(current_color);
+            };
+        }
+
+        if (layer == "RTE") {
+            return func(group) {
+                group.createChild("path")
+                    .moveTo(-12, 12)
+                    .lineTo(12, -12)
+                    .setStrokeLineWidth(line_width + 1)
+                    .setColor(current_color);
+            };
+        }
+
+        if (layer == "WPT") {
+            return func(group) {
+                group.createChild("path")
+                    .moveTo(0, -14)
+                    .lineTo(-3, -3)
+                    .lineTo(-14, 0)
+                    .lineTo(-3, 3)
+                    .lineTo(0, 14)
+                    .lineTo(3, 3)
+                    .lineTo(14, 0)
+                    .lineTo(3, -3)
                     .close()
                     .setStrokeLineWidth(line_width)
                     .setColor(current_color);
