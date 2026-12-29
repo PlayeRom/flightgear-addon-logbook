@@ -15,6 +15,22 @@
 DefaultStyle.widgets["flight-map-view"] = {
     MOUSE_BUTTON_LEFT: 0,
     RWY_MAX_ZOOM_NM  : 10, # Show runway, taxiway, and tower layouts at <= 10 NM
+    LABEL_LAYERS     : [
+        "RWY",
+        "RWY_SEA",
+        "RWY_HELI",
+        "TWR",
+        "TWR_SEA",
+        "TWR_HELI",
+        "SEA",
+        "HELI",
+        "APT",
+        "NDB",
+        "FIX",
+        "DME",
+        "VOR",
+        "WptLogbook",
+    ],
 
     #
     # Constructor
@@ -45,6 +61,7 @@ DefaultStyle.widgets["flight-map-view"] = {
         me._isFixEnabled     = false;
         me._isRteEnabled     = true;
         me._isWptEnabled     = true;
+        me._isLabelsEnabled  = true;
 
         me._lastSize = { w: nil, h: nil };
 
@@ -235,7 +252,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "RWY",
                 visible : showAptLayout,
                 style   : {
-                    show_labels: true,
+                    show_labels: me._isLabelsEnabled,
                     text_font  : Symbol.FONT.BOLD,
                 },
             },
@@ -243,7 +260,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "RWY_SEA",
                 visible : showSeaLayout,
                 style   : {
-                    show_labels: true,
+                    show_labels: me._isLabelsEnabled,
                     text_font  : Symbol.FONT.BOLD,
                 },
             },
@@ -251,7 +268,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "RWY_HELI",
                 visible : showHeliLayout,
                 style   : {
-                    show_labels: true,
+                    show_labels: me._isLabelsEnabled,
                     text_font  : Symbol.FONT.BOLD,
                 },
             },
@@ -259,6 +276,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "TWR",
                 visible : showAptLayout,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
                 },
@@ -267,6 +285,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "TWR_SEA",
                 visible : showSeaLayout,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
                 },
@@ -275,6 +294,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "TWR_HELI",
                 visible : showHeliLayout,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
                 },
@@ -294,6 +314,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "SEA",
                 visible : me._isSeaEnabled and !isZoomInRange,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     color       : canvas.Symbol.COLOR.SEA_LIGHT,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
@@ -303,6 +324,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "HELI",
                 visible : me._isHeliEnabled and !isZoomInRange,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     color       : canvas.Symbol.COLOR.HELI_LIGHT,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
@@ -312,6 +334,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "APT",
                 visible : me._isAptEnabled and !isZoomInRange,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
                 },
@@ -320,6 +343,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "NDB",
                 visible : me._isNavAidsEnabled,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     scale_factor: 1.0,
                     text_size   : 28 * 0.6 / 1.0, # APT text size * APT scale / NDB scale
                     text_font   : Symbol.FONT.BOLD,
@@ -329,6 +353,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "FIX",
                 visible : me._isFixEnabled,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     color       : canvas.Symbol.COLOR.FIX_LIGHT,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
@@ -338,6 +363,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "DME",
                 visible : me._isNavAidsEnabled,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
                 },
@@ -346,6 +372,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "VOR",
                 visible : me._isNavAidsEnabled,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     color_active: canvas.Symbol.COLOR.ACTIVE_LIGHT,
                     scale_factor: 0.6,
                     text_font   : Symbol.FONT.BOLD,
@@ -367,6 +394,7 @@ DefaultStyle.widgets["flight-map-view"] = {
                 type_arg: "WptLogbook",
                 visible : me._isWptEnabled,
                 style   : {
+                    show_labels : me._isLabelsEnabled,
                     color       : canvas.Symbol.COLOR.WPT_LIGHT,
                     color_active: canvas.Symbol.COLOR.MAGENTA,
                     scale_factor: 1.0,
@@ -529,6 +557,7 @@ DefaultStyle.widgets["flight-map-view"] = {
         if (name == "FIX")  return me._isFixEnabled;
         if (name == "RTE")  return me._isRteEnabled;
         if (name == "WPT")  return me._isWptEnabled;
+        if (name == "LABELS") return me._isLabelsEnabled;
         if (me._map == nil) return false;
 
         var layer = me._map.getLayer(name);
@@ -608,11 +637,45 @@ DefaultStyle.widgets["flight-map-view"] = {
             return;
         }
 
+        if (name == "LABELS") {
+            me._isLabelsEnabled = visible;
+            me._updateLabelsVisibility();
+            return;
+        }
+
         var layer = me._map.getLayer(name);
         if (layer != nil) {
             layer.setVisible(visible);
             if (visible) {
                 layer.update();
+            }
+        }
+    },
+
+    #
+    # Apply current show_labels state to all label-capable layers without re-querying NavDB.
+    #
+    # @return void
+    #
+    _updateLabelsVisibility: func {
+        if (me._map == nil) {
+            return;
+        }
+
+        foreach (var name; me.LABEL_LAYERS) {
+            var layer = me._map.getLayer(name);
+            if (layer == nil) {
+                continue;
+            }
+
+            layer.style.show_labels = me._isLabelsEnabled;
+
+            if (!layer.getVisible()) {
+                continue;
+            }
+
+            foreach (var symbol; layer.list) {
+                symbol.draw();
             }
         }
     },

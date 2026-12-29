@@ -163,6 +163,19 @@ var MapButtons = {
                     icon: nil,
                     hovered: false,
                 },
+                {
+                    layer: "LABELS",
+                    label: "Labels",
+                    color: [0.15, 0.15, 0.15, 1.0],
+                    group: nil,
+                    bg: nil,
+                    bevelTL: nil,
+                    bevelBR: nil,
+                    iconGroup: nil,
+                    iconCache: nil,
+                    icon: nil,
+                    hovered: false,
+                },
             ],
         };
     },
@@ -509,6 +522,19 @@ var MapButtons = {
                     .lineTo(3, -3)
                     .close()
                     .setStrokeLineWidth(line_width)
+                    .setColor(current_color);
+            };
+        }
+
+        if (layer == "LABELS") {
+            return func(group) {
+                group.createChild("path")
+                    .moveTo(-9, 11)
+                    .lineTo(0, -11)
+                    .lineTo(9, 11)
+                    .moveTo(-5.5, 3)
+                    .horizTo(5.5)
+                    .setStrokeLineWidth(line_width + 1)
                     .setColor(current_color);
             };
         }
