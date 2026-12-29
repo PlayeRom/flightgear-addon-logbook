@@ -62,6 +62,19 @@ gui.widgets.FlightMap = {
         obj._trackItems = [];
         obj._trackItemsSize = 0;
 
+        # Hash mapping flight_plan_id to ordered vector of waypoint rows
+        obj._flightPlans = {};
+
+        # Property node used by FGData WPT.symbol / WPT.scontroller to highlight active waypoint
+        obj._currentWpNodePath = cfg.get('current_wp_node');
+        obj._currentWpNode = obj._currentWpNodePath != nil
+            ? props.globals.getNode(obj._currentWpNodePath, true)
+            : nil;
+            
+        if (obj._currentWpNode != nil) {
+            obj._currentWpNode.setIntValue(-1);
+        }
+
         obj._zoomIndex = gui.widgets.FlightMap.DEFAULT_ZOOM_INDEX;
 
         # Current index of obj._trackItems
@@ -191,6 +204,78 @@ gui.widgets.FlightMap = {
         me._trackItemsSize = size(me._trackItems);
 
         return me;
+    },
+
+    #
+    # Set saved flight plans grouped by flight_plan_id.
+    #
+    # @param  hash|nil  flightPlans
+    # @return ghost
+    #
+    setFlightPlans: func(flightPlans) {
+        me._flightPlans = flightPlans == nil ? {} : flightPlans;
+        return me;
+    },
+
+    #
+    # Get flight_plan_id for the currently selected track item.
+    #
+    # @return int|nil
+    #
+    getCurrentFlightPlanId: func {
+        var track = me.getCurrentTrackItem();
+        if (track == nil or !contains(track, 'flight_plan_id') or track.flight_plan_id == nil) {
+            return nil;
+        }
+
+        return int(track.flight_plan_id);
+    },
+
+    #
+    # Get ordered waypoints vector for the currently selected track item.
+    #
+    # @return vector|nil
+    #
+    getCurrentFlightPlanWaypoints: func {
+        var planId = me.getCurrentFlightPlanId();
+        if (planId == nil or !contains(me._flightPlans, planId)) {
+            return nil;
+        }
+
+        return me._flightPlans[planId];
+    },
+
+    #
+    # Get property path used by WPT.symbol / WPT.scontroller for active waypoint highlight.
+    #
+    # @return string
+    #
+    getCurrentWpNodePath: func {
+        return me._currentWpNodePath;
+    },
+
+    #
+    # Update active waypoint index property for WPT.symbol / WPT.scontroller.
+    #
+    # @param  hash|nil  track
+    # @return void
+    #
+    syncCurrentWpNode: func(track) {
+        if (me._currentWpNode == nil) {
+            return;
+        }
+
+        var currentWp = -1;
+        if (track != nil
+            and contains(track, 'current_wp')
+            and track.current_wp != nil
+        ) {
+            currentWp = int(track.current_wp);
+        }
+
+        if (me._currentWpNode.getValue() != currentWp) {
+            me._currentWpNode.setIntValue(currentWp);
+        }
     },
 
     #

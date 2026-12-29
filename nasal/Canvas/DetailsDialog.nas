@@ -137,10 +137,11 @@ var DetailsDialog = {
                 }
 
                 # Get data from SQLite
-                var trackItems = me._storage.getLogbookTracker(me._logbookId);
-                var maxAlt     = me._storage.getLogbookTrackerMaxAlt(me._logbookId);
+                var trackItems  = me._storage.getLogbookTracker(me._logbookId);
+                var maxAlt      = me._storage.getLogbookTrackerMaxAlt(me._logbookId);
+                var flightPlans = me._storage.getLogbookFlightPlans(me._logbookId);
 
-                me._flightAnalysisDialog.setData(trackItems, maxAlt);
+                me._flightAnalysisDialog.setData(trackItems, maxAlt, true, flightPlans);
 
                 if (!firstRun) {
                     me._flightAnalysisDialog.hardUpdateView();

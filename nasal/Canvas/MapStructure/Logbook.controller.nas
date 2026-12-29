@@ -29,6 +29,7 @@ var LogbookController = {
             _lastFullUpdateTime: 0,
             _lastFullUpdateLat: nil,
             _lastFullUpdateLon: nil,
+            _lastFlightPlanId: nil,
         };
 
         m._pos.set_latlon(0.0, 0.0);
@@ -120,6 +121,16 @@ var LogbookController = {
             return;
         }
 
+        me._flightModel.syncCurrentWpNode(track);
+
+        var currentPlanId = me._flightModel.getCurrentFlightPlanId();
+        var isPlanChanged = (currentPlanId != me._lastFlightPlanId or forceUpdate);
+        if (isPlanChanged) {
+            me._lastFlightPlanId = currentPlanId;
+            me._updateLayer("RteLogbook");
+            me._updateLayer("WptLogbook");
+        }
+
         if (!me._flightModel.isCenterOnAircraft()) {
             me._updateLayer("ApsLogbook");
             if (me._flightModel._isLiveUpdateMode or forceUpdate) {
@@ -149,6 +160,8 @@ var LogbookController = {
             me.map.update(func(layer) {
                 return layer.type != "ApsLogbook"
                     and layer.type != provider
+                    and layer.type != "RteLogbook"
+                    and layer.type != "WptLogbook"
                     and (!updateFltNow or layer.type != "FltLogbook");
             });
         }

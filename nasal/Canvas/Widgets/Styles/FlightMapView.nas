@@ -351,6 +351,33 @@ DefaultStyle.widgets["flight-map-view"] = {
             },
             # Logbook custom layers
             {
+                type_arg: "RteLogbook",
+                visible : true,
+                style   : {
+                    line_width: 2,
+                    color     : canvas.Symbol.COLOR.MAGENTA,
+                },
+                options : {
+                    model: model,
+                },
+            },
+            {
+                type_arg: "WptLogbook",
+                visible : true,
+                style   : {
+                    color       : canvas.Symbol.COLOR.WPT_LIGHT,
+                    color_active: canvas.Symbol.COLOR.MAGENTA,
+                    scale_factor: 1.0,
+                    text_size   : 28 * 0.6 / 1.0,
+                    text_font   : Symbol.FONT.BOLD,
+                },
+                options : {
+                    model            : model,
+                    current_wp_node  : model.getCurrentWpNodePath(),
+                    max_zoom_label_nm: 80,
+                },
+            },
+            {
                 type_arg: "FltLogbook",
                 visible : true,
                 style   : {

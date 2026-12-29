@@ -57,7 +57,9 @@ var FlightAnalysisDialog = {
 
         obj._infoView = canvas.gui.widgets.FlightInfo.new(obj._group);
 
-        obj._mapView = canvas.gui.widgets.FlightMap.new(obj._group);
+        obj._mapView = canvas.gui.widgets.FlightMap.new(obj._group, nil, {
+            current_wp_node: g_Addon.node.getPath() ~ '/addon-devel/flight-analysis/current-wp',
+        });
         obj._mapView.setUpdatePositionCallback(obj._mapViewUpdatePosition, obj);
         obj._mapView.setUpdateZoomCallback(obj._mapViewUpdateZoom, obj);
         obj._mapView.setLiveUpdateMode(liveUpdateMode);
@@ -137,10 +139,12 @@ var FlightAnalysisDialog = {
     # @param  vector  trackItems  Vector of hashes with all path points.
     # @param  double  maxAlt  Max altitude of aircraft or terrain elevation.
     # @param  bool  withResetPosition  If true then aircraft position will be set to 0.
+    # @param  hash|nil  flightPlans  Hash mapping flight_plan_id to ordered vector of waypoint rows.
     # @return void
     #
-    setData: func(trackItems, maxAlt, withResetPosition = true) {
+    setData: func(trackItems, maxAlt, withResetPosition = true, flightPlans = nil) {
         # Put data to widgets
+        me._mapView.setFlightPlans(flightPlans);
         me._mapView.setTrackItems(trackItems, withResetPosition);
         me._profileView.setTrackItems(trackItems, maxAlt, withResetPosition);
     },

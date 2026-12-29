@@ -71,6 +71,11 @@
                     <action-edit-entry-column-name type="string"></action-edit-entry-column-name>
                     <action-edit-entry-value type="string"></action-edit-entry-value>
 
+                    <!-- Active waypoint index used by WPT.symbol / WPT.scontroller in Flight Analysis map -->
+                    <flight-analysis>
+                        <current-wp type="int">-1</current-wp>
+                    </flight-analysis>
+
                     <help-text>
                         <paragraph type="string">
 Logbook file
