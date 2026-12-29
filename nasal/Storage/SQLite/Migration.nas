@@ -51,7 +51,13 @@ var Migration = {
                 function: func {
                     M2024_11_06_22_50_CreateTrackersTable.new().up();
                 },
-            }
+            },
+            {
+                name    : "M2026_12_29_21_15_CreateFlightPlansTables",
+                function: func {
+                    M2026_12_29_21_15_CreateFlightPlansTables.new().up();
+                },
+            },
             # Add next migration here...
         ];
 

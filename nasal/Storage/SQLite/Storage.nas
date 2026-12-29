@@ -16,10 +16,12 @@ var Storage = {
     #
     # Constants:
     #
-    LOGBOOK_FILE    : "logbook.sqlite",
-    TABLE_LOGBOOKS  : "logbooks",
-    TABLE_MIGRATIONS: "migrations",
-    TABLE_TRACKERS  : "trackers",
+    LOGBOOK_FILE               : "logbook.sqlite",
+    TABLE_LOGBOOKS             : "logbooks",
+    TABLE_MIGRATIONS           : "migrations",
+    TABLE_TRACKERS             : "trackers",
+    TABLE_FLIGHT_PLANS         : "flight_plans",
+    TABLE_FLIGHT_PLAN_WAYPOINTS: "flight_plan_waypoints",
 
     #
     # For old CSV storage maintenance:
@@ -234,8 +236,27 @@ var Storage = {
             return false;
         }
 
-        var query = "INSERT INTO " ~ Storage.TABLE_TRACKERS
-            ~ " VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        var flightPlanId = contains(data, "flight_plan_id") ? data.flight_plan_id : nil;
+        var currentWp    = contains(data, "current_wp") ? data.current_wp : nil;
+
+        var query = "INSERT INTO " ~ Storage.TABLE_TRACKERS ~ " (
+            `logbook_id`,
+            `timestamp`,
+            `lat`,
+            `lon`,
+            `alt_m`,
+            `elevation_m`,
+            `distance`,
+            `heading_true`,
+            `heading_mag`,
+            `groundspeed`,
+            `airspeed`,
+            `pitch`,
+            `wind_heading`,
+            `wind_speed`,
+            `flight_plan_id`,
+            `current_wp`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         DB.exec(
             query,
@@ -253,9 +274,75 @@ var Storage = {
             data.pitch,
             data.wind_heading,
             data.wind_speed,
+            flightPlanId,
+            currentWp,
         );
 
         return true;
+    },
+
+    #
+    # Insert a flight plan and all its waypoints into the database.
+    #
+    # @param  int|nil  logbookId  Record ID of `logbooks` table.
+    # @param  vector  waypoints  Vector of waypoint hashes.
+    # @return int|nil  ID of new `flight_plans` record, or nil.
+    #
+    addFlightPlan: func(logbookId, waypoints) {
+        if (logbookId == nil or waypoints == nil or size(waypoints) == 0) {
+            return nil;
+        }
+
+        DB.exec("BEGIN TRANSACTION;");
+
+        var planQuery = "INSERT INTO " ~ Storage.TABLE_FLIGHT_PLANS ~ " (`logbook_id`) VALUES (?)";
+        DB.exec(planQuery, logbookId);
+
+        var rows = DB.exec("SELECT last_insert_rowid() AS id");
+        if (!size(rows) or rows[0].id == nil) {
+            DB.exec("ROLLBACK;");
+            return nil;
+        }
+
+        var flightPlanId = rows[0].id;
+
+        var wpQuery = "INSERT INTO " ~ Storage.TABLE_FLIGHT_PLAN_WAYPOINTS ~ " (
+            `flight_plan_id`,
+            `seq`,
+            `ident`,
+            `lat`,
+            `lon`,
+            `alt_cstr`,
+            `alt_cstr_type`,
+            `speed_cstr`,
+            `speed_cstr_type`,
+            `wp_type`,
+            `wp_role`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        var stmt = DB.prepare(wpQuery);
+
+        foreach (var wp; waypoints) {
+            DB.exec(
+                stmt,
+                flightPlanId,
+                wp.seq,
+                wp.ident,
+                wp.lat,
+                wp.lon,
+                wp.alt_cstr,
+                wp.alt_cstr_type,
+                wp.speed_cstr,
+                wp.speed_cstr_type,
+                wp.wp_type,
+                wp.wp_role,
+            );
+        }
+
+        DB.finalize(stmt);
+        DB.exec("COMMIT;");
+
+        return flightPlanId;
     },
 
     #
@@ -702,14 +789,58 @@ var Storage = {
             return false;
         }
 
-        var query = sprintf("DELETE FROM %s WHERE id = ?", Storage.TABLE_LOGBOOKS);
+        DB.exec("BEGIN TRANSACTION;");
+
+        var query = format("DELETE FROM {} WHERE id = ?", Storage.TABLE_LOGBOOKS);
         DB.exec(query, logbookId);
 
         # Delete data from trackers
-        query = sprintf("DELETE FROM %s WHERE logbook_id = ?", Storage.TABLE_TRACKERS);
+        query = format("DELETE FROM {} WHERE logbook_id = ?", Storage.TABLE_TRACKERS);
         DB.exec(query, logbookId);
 
+        # Delete data from flight_plan_waypoints and flight_plans
+        query = format(
+            "DELETE FROM {} WHERE flight_plan_id IN (SELECT id FROM {} WHERE logbook_id = ?)",
+            Storage.TABLE_FLIGHT_PLAN_WAYPOINTS,
+            Storage.TABLE_FLIGHT_PLANS,
+        );
+        DB.exec(query, logbookId);
+
+        query = format("DELETE FROM {} WHERE logbook_id = ?", Storage.TABLE_FLIGHT_PLANS);
+        DB.exec(query, logbookId);
+
+        DB.exec("COMMIT;");
+
         return true;
+    },
+
+    #
+    # Get all flight plans (grouped by flight_plan_id) for given logbook ID.
+    #
+    # @param  int|nil  logbookId
+    # @return hash|nil  Hash mapping flight_plan_id to ordered vector of waypoint rows.
+    #
+    getLogbookFlightPlans: func(logbookId) {
+        if (logbookId == nil) {
+            return nil;
+        }
+
+        var query = "SELECT w.* FROM " ~ Storage.TABLE_FLIGHT_PLAN_WAYPOINTS ~ " AS w"
+            ~ " INNER JOIN " ~ Storage.TABLE_FLIGHT_PLANS ~ " AS fp ON fp.id = w.flight_plan_id"
+            ~ " WHERE fp.logbook_id = ?"
+            ~ " ORDER BY w.flight_plan_id ASC, w.seq ASC";
+
+        var plans = {};
+        foreach (var row; DB.exec(query, logbookId)) {
+            var planId = int(row.flight_plan_id);
+            if (!contains(plans, planId)) {
+                plans[planId] = [];
+            }
+
+            append(plans[planId], row);
+        }
+
+        return plans;
     },
 
     #

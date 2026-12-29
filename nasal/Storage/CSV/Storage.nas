@@ -774,4 +774,16 @@ var Storage = {
 
         return false;
     },
+
+    #
+    # Insert flight plan into database. This is used only for SQLite version.
+    #
+    # @param  int|nil  logbookId
+    # @param  vector  waypoints
+    # @return nil
+    #
+    addFlightPlan: func(logbookId, waypoints) {
+        Log.warning("CSV version doesn't support plight plan");
+        return nil;
+    },
 };

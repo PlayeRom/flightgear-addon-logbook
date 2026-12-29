@@ -47,6 +47,7 @@ var Logbook = {
         obj._columns        = Columns.new();
         obj._filters        = Filters.new();
         obj._storage        = Storage.new(obj._filters, obj._columns);
+        obj._flightPlan     = FlightPlan.new(obj._storage);
         obj._spaceShuttle   = SpaceShuttle.new();
         obj._crashDetector  = CrashDetector.new(obj._spaceShuttle);
         obj._airport        = Airport.new();
@@ -82,6 +83,7 @@ var Logbook = {
         me._crashDetector.del();
         me._recovery.del();
         me._logbookDialog.del();
+        me._flightPlan.del();
         me._storage.del();
         me._spaceShuttle.del();
         me._settingsDialog.del();
@@ -405,6 +407,7 @@ var Logbook = {
         # Save me._firstTrackPoint
         if (me._firstTrackPoint != nil) {
             var logbookId = me._recovery.getLogbookId();
+            me._flightPlan.bindTrackPoint(logbookId, me._firstTrackPoint);
             me._storage.addTrackerItem(logbookId, me._firstTrackPoint);
             me._firstTrackPoint = nil;
         }
@@ -479,7 +482,9 @@ var Logbook = {
 
             # Also save data to the trackers table for a given logbook record
             if (me._isUsingSQLite) {
-                me._storage.addTrackerItem(logbookId, me._buildAnalysisData(me._logData));
+                var analysisData = me._buildAnalysisData(me._logData);
+                me._flightPlan.bindTrackPoint(logbookId, analysisData);
+                me._storage.addTrackerItem(logbookId, analysisData);
             }
         } else {
             # Delete the record created by recovery (SQLite only)
@@ -492,6 +497,7 @@ var Logbook = {
         me._wowSec = 0;
 
         me._recovery.clear();
+        me._flightPlan.reset();
 
         if (me._logbookDialog.isWindowVisible()) {
             me._logbookDialog.reloadData();
@@ -553,19 +559,21 @@ var Logbook = {
         }
 
         return {
-            "timestamp"    : timestamp,                        # elapsed time in sim in hours, this is set in FlightAnalysis
-            "lat"          : pos.lat(),                        # aircraft position
-            "lon"          : pos.lon(),                        # aircraft position
-            "alt_m"        : pos.alt(),                        # aircraft altitude in meters
-            "elevation_m"  : elevationMeters,                  # elevation in metres of a lat,lon point on the scenery
-            "distance"     : distance,                         # distance traveled from the starting point in nautical miles
-            "heading_true" : me._flight.getHeadingTrue(),      # aircraft true heading
-            "heading_mag"  : me._flight.getHeadingMag(),       # aircraft magnetic heading
-            "groundspeed"  : me._flight.getGroundspeedKt(),    # aircraft groundspeed in knots
-            "airspeed"     : me._flight.getAirspeedKt(),       # aircraft airspeed in knots
-            "pitch"        : me._flight.getPitch(),            # aircraft pitch in deg
-            "wind_heading" : me._environment.getWindHeading(), # wind from heading in deg
-            "wind_speed"   : me._environment.getWindSpeed(),   # wind speed in kt
+            "timestamp"     : timestamp,                        # elapsed time in sim in hours, this is set in FlightAnalysis
+            "lat"           : pos.lat(),                        # aircraft position
+            "lon"           : pos.lon(),                        # aircraft position
+            "alt_m"         : pos.alt(),                        # aircraft altitude in meters
+            "elevation_m"   : elevationMeters,                  # elevation in metres of a lat,lon point on the scenery
+            "distance"      : distance,                         # distance traveled from the starting point in nautical miles
+            "heading_true"  : me._flight.getHeadingTrue(),      # aircraft true heading
+            "heading_mag"   : me._flight.getHeadingMag(),       # aircraft magnetic heading
+            "groundspeed"   : me._flight.getGroundspeedKt(),    # aircraft groundspeed in knots
+            "airspeed"      : me._flight.getAirspeedKt(),       # aircraft airspeed in knots
+            "pitch"         : me._flight.getPitch(),            # aircraft pitch in deg
+            "wind_heading"  : me._environment.getWindHeading(), # wind from heading in deg
+            "wind_speed"    : me._environment.getWindSpeed(),   # wind speed in kt
+            "flight_plan_id": nil,                              # ID of flight_plans record (set when binding to logbookId)
+            "current_wp"    : me._flightPlan.getCurrentWp(),    # active target waypoint index in Route Manager
         }
     },
 
@@ -585,6 +593,7 @@ var Logbook = {
 
         # Also save data to the trackers table for a given logbook record
         var logbookId = me._recovery.getLogbookId();
+        me._flightPlan.bindTrackPoint(logbookId, data);
         me._storage.addTrackerItem(logbookId, data);
 
         # Set data for current session (including taxi),
@@ -605,6 +614,7 @@ var Logbook = {
             if (logbookId == me._recovery.getLogbookId()) {
                 # If I deleted the current record, then clear the ID in recovery class
                 me._recovery.clear();
+                me._flightPlan.reset();
             }
 
             return true;

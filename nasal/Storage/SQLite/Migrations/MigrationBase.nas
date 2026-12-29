@@ -56,4 +56,17 @@ var MigrationBase = {
         var query = sprintf("ALTER TABLE `%s` ADD COLUMN `%s` %s DEFAULT %s", tableName, columnName, type, default);
         DB.exec(query);
     },
+
+    #
+    # Create index on table column.
+    #
+    # @param  string  indexName
+    # @param  string  tableName
+    # @param  string  columnName
+    # @return void
+    #
+    createIndex: func(indexName, tableName, columnName) {
+        var query = format("CREATE INDEX IF NOT EXISTS `{}` ON `{}` (`{}`)", indexName, tableName, columnName);
+        DB.exec(query);
+    },
 };

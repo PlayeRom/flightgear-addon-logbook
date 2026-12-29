@@ -70,6 +70,7 @@ var main = func(addon) {
                 '/nasal/Storage/SQLite/Migrations/M2024_11_04_11_53_AddSimTimeColumns.nas',
                 '/nasal/Storage/SQLite/Migrations/M2024_11_06_22_42_AddSpeedColumns.nas',
                 '/nasal/Storage/SQLite/Migrations/M2024_11_06_22_50_CreateTrackersTable.nas',
+                '/nasal/Storage/SQLite/Migrations/M2026_12_29_21_15_CreateFlightPlansTables.nas',
                 '/nasal/Storage/SQLite/Migration.nas',
                 '/nasal/Storage/SQLite/Storage.nas',
                 '/nasal/Storage/SQLite/Recovery.nas',
